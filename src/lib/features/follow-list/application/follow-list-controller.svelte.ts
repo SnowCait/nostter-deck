@@ -95,9 +95,9 @@ function createFollowListController(
 		return loading;
 	}
 
-	function startPublishing(): boolean {
+	function startPublishing() {
 		if (isPublishing) {
-			return false;
+			return;
 		}
 		isPublishing = true;
 		state.publishError = null;
@@ -120,6 +120,7 @@ function createFollowListController(
 					lastAttemptCreatedAt = createdAt;
 					const result = await publishFollowList(update, pubkey, signer, createdAt);
 					if (!result.ok) {
+						state.desired = state.event;
 						state.publishError = { type: 'publish', result };
 						return;
 					}
@@ -129,12 +130,12 @@ function createFollowListController(
 					}
 				}
 			} catch (error) {
+				state.desired = state.event;
 				state.publishError = { type: 'exception', error };
 			} finally {
 				isPublishing = false;
 			}
 		})();
-		return true;
 	}
 
 	function changeFollow(pubkey: string, following: boolean) {
@@ -148,17 +149,8 @@ function createFollowListController(
 			return false;
 		}
 		state.desired = update;
-		if (!state.publishError) {
-			startPublishing();
-		}
+		startPublishing();
 		return true;
-	}
-
-	function retry() {
-		if (!isActive() || !state.publishError) {
-			return false;
-		}
-		return startPublishing();
 	}
 
 	loading = load();
@@ -167,7 +159,6 @@ function createFollowListController(
 		reload,
 		follow: (pubkey: string) => changeFollow(pubkey, true),
 		unfollow: (pubkey: string) => changeFollow(pubkey, false),
-		retry,
 		isFollowing: (pubkey: string): boolean =>
 			state.desired?.tags.some((tag) => tag[0] === 'p' && tag[1] === pubkey) ?? false,
 		get status() {

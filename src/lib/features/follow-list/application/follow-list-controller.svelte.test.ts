@@ -174,7 +174,7 @@ describe('follow list controller', () => {
 	});
 
 	test.each(['signing', 'publishing'] as const)(
-		'stops after %s failure and retries the latest desired state on request',
+		'restores the loaded list after a %s failure and publishes on the next effective operation',
 		async (stage) => {
 			const { controller, attempts, fail, succeed } = harness();
 			await controller.reload();
@@ -184,66 +184,47 @@ describe('follow list controller', () => {
 			expect(putCachedLatestEvent).not.toHaveBeenCalled();
 			expect(controller.isPublishing).toBe(false);
 			expect(controller.publishError).toMatchObject({ type: 'publish', result: { stage } });
+			expect(controller.desired).toEqual(event());
+			expect(controller.follow(existing)).toBe(false);
+			expect(controller.publishError).toMatchObject({ type: 'publish', result: { stage } });
 			expect(attempts).toHaveLength(1);
-			controller.unfollow(alice);
-			controller.follow(carol);
-			expect(attempts).toHaveLength(1);
-			expect(controller.isFollowing(alice)).toBe(false);
-			expect(controller.isFollowing(bob)).toBe(true);
-			expect(controller.isFollowing(carol)).toBe(true);
-			expect(controller.retry()).toBe(true);
-			expect(controller.retry()).toBe(false);
-			expect(attempts[1].update.tags).toEqual([...event().tags, ['p', bob, ''], ['p', carol, '']]);
+
+			expect(controller.unfollow(existing)).toBe(true);
+			expect(controller.publishError).toBeNull();
+			expect(attempts[1].update.tags).toEqual([['custom', 'keep']]);
 			expect(attempts[1].update.created_at).toBe(101);
 			await succeed(1);
-			expect(controller.publishError).toBeNull();
 		}
 	);
 
-	test('retries a reverted desire after a relay failure', async () => {
-		const { controller, attempts, fail, succeed } = harness();
-		await controller.reload();
-		controller.follow(alice);
-		await fail('publishing');
-		expect(controller.unfollow(alice)).toBe(true);
-		expect(attempts).toHaveLength(1);
-		expect(controller.desired?.tags).toEqual(event().tags);
-		expect(controller.retry()).toBe(true);
-		expect(attempts[1].update.tags).toEqual(event().tags);
-		expect(attempts[1].update.created_at).toBe(101);
-		await succeed(1);
-		expect(controller.publishError).toBeNull();
-	});
-
-	test('recovers from a publishing API rejection without automatic retry', async () => {
+	test('restores the last published list when a later publication rejects', async () => {
 		const { controller, attempts, succeed } = harness();
 		const error = new Error('Publishing failed');
 		await controller.reload();
 		controller.follow(alice);
 		controller.follow(bob);
-		attempts[0].completion.reject(error);
-		await vi.mocked(publishFollowList).mock.results[0].value.catch(() => {});
+		const published = await succeed(0);
+		controller.unfollow(alice);
+		attempts[1].completion.reject(error);
+		await vi.mocked(publishFollowList).mock.results[1].value.catch(() => {});
 		expect(controller.isPublishing).toBe(false);
 		expect(controller.publishError).toEqual({ type: 'exception', error });
-		expect(controller.isFollowing(alice)).toBe(true);
-		controller.follow(carol);
-		expect(controller.isFollowing(carol)).toBe(true);
-		expect(attempts).toHaveLength(1);
-		expect(controller.retry()).toBe(true);
-		expect(attempts[1].update).toEqual({
-			kind: Contacts,
-			content: event().content,
-			tags: [...event().tags, ['p', alice, ''], ['p', bob, ''], ['p', carol, '']],
-			created_at: 101
-		});
-		await succeed(1);
-		expect(controller.isPublishing).toBe(false);
+		expect(controller.event).toEqual(published);
+		expect(controller.desired).toEqual(published);
+		expect(putCachedLatestEvent).toHaveBeenCalledExactlyOnceWith(published);
+		expect(attempts).toHaveLength(2);
+
+		expect(controller.follow(carol)).toBe(true);
+		expect(controller.publishError).toBeNull();
+		expect(attempts[2].update.tags).toEqual([...published.tags, ['p', carol, '']]);
+		expect(attempts[2].update.created_at).toBe(102);
+		await succeed(2);
 	});
 
-	test('blocks loading operations and publishes the first follow after an empty load', async () => {
+	test('blocks operations while loading and restores an empty list if the first follow fails', async () => {
 		const fetched = Promise.withResolvers<Nostr.Event<typeof Contacts> | undefined>();
 		vi.mocked(getLatestFollowList).mockReturnValue(fetched.promise);
-		const { controller, attempts, succeed } = harness();
+		const { controller, attempts, fail, succeed } = harness();
 		const loading = controller.reload();
 		expect(controller.status).toBe('loading');
 		expect(controller.follow(alice)).toBe(false);
@@ -265,7 +246,15 @@ describe('follow list controller', () => {
 			content: '',
 			created_at: 100
 		});
-		await succeed(0);
+		await fail('publishing');
+		expect(controller.desired).toBeUndefined();
+		expect(controller.isFollowing(alice)).toBe(false);
+		expect(attempts).toHaveLength(1);
+
+		expect(controller.follow(alice)).toBe(true);
+		expect(controller.publishError).toBeNull();
+		expect(attempts[1].update).toEqual({ ...attempts[0].update, created_at: 101 });
+		await succeed(1);
 	});
 
 	test('retains load errors without publishing and permits reloading', async () => {
@@ -314,7 +303,7 @@ describe('follow list controller', () => {
 		{ scenario: 'logout', pubkey: null, signer: null },
 		{ scenario: 'account switch', pubkey: otherOwner, signer: otherSigner }
 	])(
-		'keeps pending changes through $scenario and uses the new signer on explicit retry',
+		'discards pending changes after $scenario and uses the new signer on the next operation',
 		async ({ pubkey, signer }) => {
 			const { controller, activate, attempts, succeed } = harness();
 			await controller.reload();
@@ -325,10 +314,9 @@ describe('follow list controller', () => {
 			expect(controller.follow(carol)).toBe(false);
 			const published = await succeed(0);
 			expect(controller.event).toEqual(published);
-			expect(controller.isFollowing(bob)).toBe(true);
+			expect(controller.desired).toEqual(published);
 			expect(controller.isPublishing).toBe(false);
 			expect(controller.publishError).toMatchObject({ type: 'exception' });
-			expect(controller.retry()).toBe(false);
 			expect(attempts).toHaveLength(1);
 
 			const newSigner: EventSigner = { getPublicKey: vi.fn(), signEvent: vi.fn() };
@@ -336,9 +324,10 @@ describe('follow list controller', () => {
 			expect(getLatestFollowList).toHaveBeenCalledTimes(pubkey ? 2 : 1);
 			expect(controller.publishError).toMatchObject({ type: 'exception' });
 			expect(attempts).toHaveLength(1);
-			expect(controller.retry()).toBe(true);
+			expect(controller.follow(carol)).toBe(true);
+			expect(controller.publishError).toBeNull();
 			expect(attempts[1].signer).toBe(newSigner);
-			expect(attempts[1].update.tags).toEqual([...event().tags, ['p', alice, ''], ['p', bob, '']]);
+			expect(attempts[1].update.tags).toEqual([...published.tags, ['p', carol, '']]);
 			expect(attempts[1].update.created_at).toBe(101);
 			await succeed(1);
 			expect(controller.publishError).toBeNull();
