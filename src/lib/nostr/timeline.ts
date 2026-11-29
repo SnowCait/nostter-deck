@@ -98,16 +98,12 @@ export function startCustomTimelineSubscription({
 			} as LazyFilter;
 		}
 
+		const liveFilter = { ...filter };
+		delete liveFilter.until;
 		return {
-			...omitFilterKeys(filter, ['limit', 'until']),
+			...liveFilter,
 			since: subscriptionBoundary
 		} as LazyFilter;
-	}
-
-	function omitFilterKeys(filter: NostrFilter, omittedKeys: string[]) {
-		return Object.fromEntries(
-			Object.entries(filter).filter(([key]) => !omittedKeys.includes(key))
-		) as NostrFilter;
 	}
 
 	function startTimelineFilters(nextFilters: NostrFilter[]) {

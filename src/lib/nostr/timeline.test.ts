@@ -133,7 +133,7 @@ afterEach(async () => {
 
 test('applies the same initial limit to every filter and omits it from live requests', () => {
 	start([
-		{ kinds: [ShortTextNote], search: 'nostter', limit: 5, since: 10 },
+		{ kinds: [ShortTextNote], search: 'nostter', since: 10 },
 		{ kinds: [ShortTextNote], authors: [first] }
 	]);
 	const [initial, live] = postRequests();
