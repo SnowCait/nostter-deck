@@ -43,7 +43,13 @@ Run automated releases once a day to reduce update frequency for users.
 
 Allow manual releases when changes need to be distributed sooner.
 
-Include all changes merged into `main` since the previous release, up to the selected release commit.
+Select a source commit on `main` before calculating the release version. Include all changes merged into `main` since the previous release, up to that commit.
+
+Only the changes required to update the application version may be added to the selected source commit for the release.
+
+If the version update pull request introduces any other changes into the release scope, abandon the release plan without publishing. Do not expand the scope of an existing release plan.
+
+Once the release commit is determined, use that exact commit throughout the release process, regardless of subsequent changes to `main`.
 
 Determine the next version automatically using the highest release impact among the included pull requests. Increment the version once, regardless of the number of pull requests.
 
