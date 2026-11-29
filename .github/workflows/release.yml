@@ -139,3 +139,15 @@ jobs:
     uses: ./.github/workflows/verify-lockfile.yml
     with:
       commit-sha: ${{ needs.update-version.outputs.commit-sha }}
+
+  web-build:
+    needs: [update-version, ci, verify-lockfile]
+    uses: ./.github/workflows/web-build.yml
+    with:
+      commit-sha: ${{ needs.update-version.outputs.commit-sha }}
+
+  native-build:
+    needs: [update-version, ci, verify-lockfile]
+    uses: ./.github/workflows/native-build.yml
+    with:
+      commit-sha: ${{ needs.update-version.outputs.commit-sha }}
