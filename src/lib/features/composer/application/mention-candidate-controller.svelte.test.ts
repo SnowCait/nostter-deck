@@ -1,18 +1,38 @@
-import { Contacts, ShortTextNote } from 'nostr-tools/kinds';
+import 'fake-indexeddb/auto';
+import { Contacts } from 'nostr-tools/kinds';
 import type * as Nostr from 'nostr-typedef';
-import { describe, expect, test, vi } from 'vitest';
-import {
-	createMentionCandidateController,
-	extractFollowPubkeys,
-	selectLatestFollowList
-} from './mention-candidate-controller.svelte';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import * as cache from '$lib/nostr/latest-event-cache';
 import { defaultRelays } from '$lib/nostr/relays';
+import { searchMentionCandidates } from '../domain/mention-actions';
+import { createMentionCandidateController } from './mention-candidate-controller.svelte';
+
+const { cacheSubscriptions } = vi.hoisted(() => ({
+	cacheSubscriptions: [] as { closed: boolean }[]
+}));
+
+vi.mock('dexie', async (importOriginal) => {
+	const dexie = await importOriginal<typeof import('dexie')>();
+	return {
+		...dexie,
+		liveQuery: (...args: Parameters<typeof dexie.liveQuery>) => {
+			const observable = dexie.liveQuery(...args);
+			const subscribe = observable.subscribe.bind(observable);
+			observable.subscribe = ((...subscribeArgs: Parameters<typeof subscribe>) => {
+				const subscription = subscribe(...subscribeArgs);
+				cacheSubscriptions.push(subscription);
+				return subscription;
+			}) as typeof observable.subscribe;
+			return observable;
+		}
+	};
+});
 
 const accountA = 'a'.repeat(64);
 const accountB = 'b'.repeat(64);
 const followedA = 'c'.repeat(64);
 const followedB = 'd'.repeat(64);
-const cachedPubkey = 'e'.repeat(64);
+const uncachedPubkey = 'e'.repeat(64);
 
 function event(id: string, patch: Partial<Nostr.Event> = {}): Nostr.Event {
 	return {
@@ -27,94 +47,168 @@ function event(id: string, patch: Partial<Nostr.Event> = {}): Nostr.Event {
 	};
 }
 
+let controller: ReturnType<typeof createMentionCandidateController>;
+
+beforeEach(async () => {
+	cacheSubscriptions.length = 0;
+	await cache.resetPersistentLatestEventCacheForTests();
+});
+
+afterEach(async () => {
+	controller.stop();
+	vi.restoreAllMocks();
+	await cache.deletePersistentLatestEventCacheForTests();
+});
+
 describe('mention candidate controller', () => {
-	test('selects the newest follow list and the lexically smaller id on a timestamp tie', () => {
-		const latest = selectLatestFollowList([
-			event('f'.repeat(64), { created_at: 101 }),
-			event('1'.repeat(64), { created_at: 101 }),
-			event('0'.repeat(64), { created_at: 200, kind: ShortTextNote }),
-			event('2'.repeat(64), { created_at: 100 })
-		]);
-
-		expect(latest?.id).toBe('1'.repeat(64));
-	});
-
-	test('returns undefined when no follow list is selected', () => {
-		expect(selectLatestFollowList([])).toBeUndefined();
-		expect(
-			selectLatestFollowList([event('1'.repeat(64), { kind: ShortTextNote })])
-		).toBeUndefined();
-	});
-
-	test('normalizes and deduplicates valid p tags', () => {
-		expect(
-			extractFollowPubkeys([
-				['p', followedA.toUpperCase()],
-				['p', followedA],
-				['p', 'broken'],
-				['e', followedB]
-			])
-		).toEqual([followedA]);
-	});
-
-	test('combines fallback and profile relays, requests profiles, and clears on logout', async () => {
+	test('updates candidates and follow priority as follow lists are saved', async () => {
 		const requestProfileMetadata = vi.fn();
-		const loadFollowPubkeys = vi.fn(async () => [followedA]);
-		const controller = createMentionCandidateController({
-			getProfiles: () => [{ pubkey: cachedPubkey, profile: { name: 'Cached', customEmojis: [] } }],
+		const initial = event('1'.repeat(64));
+		const loadFollowList = vi.fn(async () => initial);
+		controller = createMentionCandidateController({
+			getProfiles: () => [
+				{ pubkey: followedA, profile: { name: 'Amy', customEmojis: [] } },
+				{ pubkey: followedB, profile: { name: 'Ann', customEmojis: [] } }
+			],
 			requestProfileMetadata,
 			getAccountReadRelays: async () => [],
-			loadFollowPubkeys,
+			loadFollowList,
 			profileRelayUrls: ['wss://profiles.example/']
 		});
 
 		await controller.setAccount(accountA);
-
-		expect(loadFollowPubkeys).toHaveBeenCalledWith(
+		const relays = [...defaultRelays, 'wss://profiles.example/'];
+		expect(loadFollowList).toHaveBeenCalledExactlyOnceWith(
 			accountA,
-			[...defaultRelays, 'wss://profiles.example/'],
+			relays,
 			expect.any(AbortSignal)
 		);
-		expect(requestProfileMetadata).toHaveBeenCalledWith(
-			[followedA],
-			[...defaultRelays, 'wss://profiles.example/']
+		await vi.waitFor(async () =>
+			expect(await cache.getCachedLatestEvent([accountA, Contacts, ''])).toEqual(initial)
 		);
-		expect(controller.candidates).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ pubkey: followedA, isFollowing: true, hasProfile: false }),
-				expect.objectContaining({ pubkey: cachedPubkey, isFollowing: false, hasProfile: true })
-			])
-		);
+		const search = () =>
+			searchMentionCandidates(controller.candidates, 'a').map(({ pubkey }) => pubkey);
+		expect(search()).toEqual([followedA, followedB]);
 
-		await controller.setAccount(null);
-		expect(controller.candidates).toEqual([]);
+		await cache.putCachedLatestEvent(
+			event('2'.repeat(64), {
+				created_at: 101,
+				tags: [
+					['p', followedB.toUpperCase()],
+					['p', followedB],
+					['p', uncachedPubkey],
+					['p', 'bad'],
+					['e', followedA]
+				]
+			})
+		);
+		await vi.waitFor(() => expect(search().slice(0, 2)).toEqual([followedB, followedA]));
+		expect(controller.candidates).toContainEqual(
+			expect.objectContaining({ pubkey: uncachedPubkey, isFollowing: true, hasProfile: false })
+		);
+		expect(requestProfileMetadata).toHaveBeenLastCalledWith([followedB, uncachedPubkey], relays);
+
+		await cache.putCachedLatestEvent(event('3'.repeat(64), { created_at: 102 }));
+		await vi.waitFor(() => expect(search()).toEqual([followedA, followedB]));
+		expect(controller.candidates).toHaveLength(2);
+		expect(controller.candidates.every(({ isFollowing }) => !isFollowing)).toBe(true);
 	});
 
-	test('discards an old account result after switching accounts', async () => {
-		const { promise: firstResult, resolve: resolveFirst } = Promise.withResolvers<string[]>();
-		const loadFollowPubkeys = vi
-			.fn()
-			.mockImplementationOnce(() => firstResult)
-			.mockResolvedValueOnce([followedB]);
+	test('keeps the newer cached follow list when the initial relay request returns an older event', async () => {
+		const { promise, resolve } = Promise.withResolvers<Nostr.Event>();
+		const write = vi.spyOn(cache, 'putCachedLatestEvent');
 		const requestProfileMetadata = vi.fn();
-		const controller = createMentionCandidateController({
+		controller = createMentionCandidateController({
+			getProfiles: () => [],
+			requestProfileMetadata,
+			getAccountReadRelays: async () => [],
+			loadFollowList: () => promise
+		});
+		await controller.setAccount(accountA);
+		await cache.putCachedLatestEvent(
+			event('2'.repeat(64), {
+				created_at: 101,
+				tags: [['p', followedB]]
+			})
+		);
+		const relayEvent = event('1'.repeat(64), { tags: [['p', followedA]] });
+		resolve(relayEvent);
+		await vi.waitFor(() => expect(write).toHaveBeenLastCalledWith(relayEvent));
+		await expect(write.mock.results[1].value).resolves.toBe('ignored');
+		await vi.waitFor(() =>
+			expect(controller.candidates.map(({ pubkey }) => pubkey)).toEqual([followedB])
+		);
+		expect(requestProfileMetadata).toHaveBeenCalledExactlyOnceWith([followedB], expect.any(Array));
+	});
+
+	test.each(['read', 'write'] as const)(
+		'uses the initial relay result when cache %s fails',
+		async (operation) => {
+			const error = new Error('Cache unavailable');
+			if (operation === 'read') {
+				vi.spyOn(cache, 'getCachedLatestEvent').mockRejectedValue(error);
+			} else {
+				vi.spyOn(cache, 'putCachedLatestEvent').mockRejectedValue(error);
+			}
+			controller = createMentionCandidateController({
+				getProfiles: () => [],
+				requestProfileMetadata: vi.fn(),
+				getAccountReadRelays: async () => [],
+				loadFollowList: async () => event('1'.repeat(64), { tags: [['p', followedA]] })
+			});
+			await controller.setAccount(accountA);
+			await vi.waitFor(() =>
+				expect(controller.candidates.map(({ pubkey }) => pubkey)).toEqual([followedA])
+			);
+		}
+	);
+
+	test('ignores the old account after switching and unsubscribes on logout and stop', async () => {
+		const { promise, resolve } = Promise.withResolvers<Nostr.Event>();
+		const loadFollowList = (pubkey: string) =>
+			pubkey === accountA ? promise : Promise.resolve(undefined);
+		const requestProfileMetadata = vi.fn();
+		controller = createMentionCandidateController({
 			getProfiles: () => [],
 			requestProfileMetadata,
 			getAccountReadRelays: async () => ['wss://read.example/'],
-			loadFollowPubkeys,
+			loadFollowList,
 			profileRelayUrls: []
 		});
-
-		const firstAccountLoad = controller.setAccount(accountA);
-		await Promise.resolve();
+		await controller.setAccount(accountA);
+		expect(cacheSubscriptions).toHaveLength(1);
+		expect(cacheSubscriptions[0].closed).toBe(false);
 		await controller.setAccount(accountB);
-		resolveFirst([followedA]);
-		await firstAccountLoad;
+		expect(cacheSubscriptions[0].closed).toBe(true);
+		expect(cacheSubscriptions).toHaveLength(2);
+		expect(cacheSubscriptions[1].closed).toBe(false);
+		resolve(event('1'.repeat(64), { tags: [['p', followedA]] }));
+		await cache.putCachedLatestEvent(event('2'.repeat(64), { tags: [['p', uncachedPubkey]] }));
+		await cache.putCachedLatestEvent(
+			event('3'.repeat(64), {
+				pubkey: accountB,
+				tags: [['p', followedB]]
+			})
+		);
+		await vi.waitFor(() =>
+			expect(controller.candidates.map(({ pubkey }) => pubkey)).toEqual([followedB])
+		);
+		expect(requestProfileMetadata).toHaveBeenCalledExactlyOnceWith(
+			[followedB],
+			['wss://read.example/']
+		);
 
-		expect(controller.candidates).toEqual([
-			expect.objectContaining({ pubkey: followedB, isFollowing: true })
-		]);
-		expect(requestProfileMetadata).toHaveBeenCalledOnce();
-		expect(requestProfileMetadata).toHaveBeenCalledWith([followedB], ['wss://read.example/']);
+		await controller.setAccount(null);
+		expect(cacheSubscriptions[1].closed).toBe(true);
+		expect(controller.candidates).toEqual([]);
+		await controller.setAccount(accountB);
+		await vi.waitFor(() =>
+			expect(controller.candidates.map(({ pubkey }) => pubkey)).toEqual([followedB])
+		);
+		expect(cacheSubscriptions).toHaveLength(3);
+		expect(cacheSubscriptions[2].closed).toBe(false);
+		controller.stop();
+		expect(cacheSubscriptions[2].closed).toBe(true);
+		expect(controller.candidates).toEqual([]);
 	});
 });
