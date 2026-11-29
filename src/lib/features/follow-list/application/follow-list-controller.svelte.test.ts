@@ -3,7 +3,7 @@ import { Contacts } from 'nostr-tools/kinds';
 import type { EventSigner } from 'rx-nostr';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { FollowListUpdate } from '../domain/follow-actions';
-import { createFollowListController } from './follow-list-controller.svelte';
+import { createFollowListControllers } from './follow-list-controller.svelte';
 import { getLatestFollowList } from './follow-list';
 import { publishFollowList } from './publish-follow-list';
 import { putCachedLatestEvent } from '$lib/nostr/latest-event-cache';
@@ -26,8 +26,6 @@ const carol = 'c'.repeat(64);
 const existing = 'e'.repeat(64);
 const signer: EventSigner = { getPublicKey: vi.fn(), signEvent: vi.fn() };
 const otherSigner: EventSigner = { getPublicKey: vi.fn(), signEvent: vi.fn() };
-const account = { pubkey: owner, signer };
-const otherAccount = { pubkey: otherOwner, signer: otherSigner };
 
 function event(
 	pubkey = owner,
@@ -56,7 +54,19 @@ function harness() {
 		attempts.push({ update, pubkey, signer, completion });
 		return completion.promise;
 	});
-	const controller = createFollowListController(account);
+	let activePubkey: string | null = owner;
+	let activeSigner: EventSigner | null = signer;
+	const controllers = createFollowListControllers({
+		getAccountPubkey: () => activePubkey,
+		getSigner: () => activeSigner
+	});
+	const controller = controllers.getOrCreateActiveController()!;
+
+	function activate(pubkey: string | null, signer: EventSigner | null) {
+		activePubkey = pubkey;
+		activeSigner = signer;
+		return controllers.getOrCreateActiveController();
+	}
 
 	async function succeed(index: number) {
 		const { update, pubkey, completion } = attempts[index];
@@ -76,7 +86,7 @@ function harness() {
 		await vi.mocked(publishFollowList).mock.results[0].value;
 	}
 
-	return { controller, attempts, succeed, fail };
+	return { controller, activate, attempts, succeed, fail };
 }
 
 beforeEach(() => {
@@ -275,48 +285,63 @@ describe('follow list controller', () => {
 		await succeed(0);
 	});
 
-	test('disposal drains the captured account publish and stops queued operations', async () => {
-		const { controller, attempts, succeed } = harness();
+	test('publishes across accounts concurrently and serializes work when returning to an account', async () => {
+		const { controller, activate, attempts, succeed } = harness();
 		await controller.reload();
 		controller.follow(alice);
-		controller.follow(bob);
-		let drained = false;
-		const draining = controller.dispose().then(() => {
-			drained = true;
-		});
-		const replacement = createFollowListController(otherAccount);
-		await replacement.reload();
-		expect(drained).toBe(false);
+
+		const otherController = activate(otherOwner, otherSigner)!;
+		await otherController.reload();
 		expect(controller.follow(carol)).toBe(false);
-		expect(controller.retry()).toBe(false);
-		expect(controller.isPublishing).toBe(true);
-		expect(attempts[0].pubkey).toBe(owner);
-		expect(attempts[0].signer).toBe(signer);
-		await succeed(0);
-		await draining;
-		expect(controller.pubkey).toBe(owner);
-		expect(controller.isPublishing).toBe(false);
-		expect(attempts).toHaveLength(1);
-		await replacement.dispose();
+		otherController.follow(carol);
+		expect(attempts.map(({ pubkey }) => pubkey)).toEqual([owner, otherOwner]);
+
+		expect(activate(owner, signer)).toBe(controller);
+		expect(controller.follow(bob)).toBe(true);
+		expect(attempts).toHaveLength(2);
+		expect(getLatestFollowList).toHaveBeenCalledTimes(2);
+
+		const published = await succeed(0);
+		expect(controller.event).toEqual(published);
+		expect(otherController.isPublishing).toBe(true);
+		expect(attempts.map(({ pubkey }) => pubkey)).toEqual([owner, otherOwner, owner]);
+		expect(attempts[2].update.tags).toEqual([...event().tags, ['p', alice, ''], ['p', bob, '']]);
+		await succeed(1);
+		await succeed(2);
 	});
 
-	test('disposal ignores an outstanding load and prevents reuse', async () => {
-		const fetched = Promise.withResolvers<Nostr.Event<typeof Contacts> | undefined>();
-		vi.mocked(getLatestFollowList).mockReturnValue(fetched.promise);
-		const { controller } = harness();
-		expect(getLatestFollowList).toHaveBeenCalledTimes(1);
-		let disposed = false;
-		const draining = controller.dispose();
-		void draining.then(() => (disposed = true));
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(disposed).toBe(false);
-		fetched.resolve(event());
-		await draining;
-		expect(controller.event).toBeUndefined();
-		expect(controller.desired).toBeUndefined();
-		expect(controller.follow(alice)).toBe(false);
-		expect(controller.retry()).toBe(false);
-		await controller.reload();
-		expect(getLatestFollowList).toHaveBeenCalledTimes(1);
-	});
+	test.each([
+		{ scenario: 'logout', pubkey: null, signer: null },
+		{ scenario: 'account switch', pubkey: otherOwner, signer: otherSigner }
+	])(
+		'keeps pending changes through $scenario and uses the new signer on explicit retry',
+		async ({ pubkey, signer }) => {
+			const { controller, activate, attempts, succeed } = harness();
+			await controller.reload();
+			controller.follow(alice);
+			controller.follow(bob);
+
+			activate(pubkey, signer);
+			expect(controller.follow(carol)).toBe(false);
+			const published = await succeed(0);
+			expect(controller.event).toEqual(published);
+			expect(controller.isFollowing(bob)).toBe(true);
+			expect(controller.isPublishing).toBe(false);
+			expect(controller.publishError).toMatchObject({ type: 'exception' });
+			expect(controller.retry()).toBe(false);
+			expect(attempts).toHaveLength(1);
+
+			const newSigner: EventSigner = { getPublicKey: vi.fn(), signEvent: vi.fn() };
+			expect(activate(owner, newSigner)).toBe(controller);
+			expect(getLatestFollowList).toHaveBeenCalledTimes(pubkey ? 2 : 1);
+			expect(controller.publishError).toMatchObject({ type: 'exception' });
+			expect(attempts).toHaveLength(1);
+			expect(controller.retry()).toBe(true);
+			expect(attempts[1].signer).toBe(newSigner);
+			expect(attempts[1].update.tags).toEqual([...event().tags, ['p', alice, ''], ['p', bob, '']]);
+			expect(attempts[1].update.created_at).toBe(101);
+			await succeed(1);
+			expect(controller.publishError).toBeNull();
+		}
+	);
 });
