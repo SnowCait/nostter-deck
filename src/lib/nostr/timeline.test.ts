@@ -3,7 +3,7 @@ import * as protocol from '@nostter/nostr-protocol';
 import { Contacts, Followsets, ShortTextNote } from 'nostr-tools/kinds';
 import type * as Nostr from 'nostr-typedef';
 import type { createRxBackwardReq, LazyFilter, MessagePacket } from 'rx-nostr';
-import { EMPTY, Observable, Subject } from 'rxjs';
+import { Observable, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { NostrFilter } from './filters';
 import * as cache from './latest-event-cache';
@@ -15,7 +15,6 @@ vi.mock('@nostter/nostr-protocol', { spy: true });
 vi.mock('./client', () => ({
 	getNostrClient: () => ({
 		use,
-		createAllErrorObservable: () => EMPTY,
 		createAllMessageObservable: () => messages
 	})
 }));
@@ -76,6 +75,7 @@ function start(filters: NostrFilter[], relays = [relay]) {
 	const onEvent = vi.fn();
 	const onLoadingChange = vi.fn();
 	const onHistoryChange = vi.fn();
+	const onError = vi.fn();
 	const subscription = startCustomTimelineSubscription({
 		filters,
 		relays: { type: 'custom', urls: relays },
@@ -84,10 +84,10 @@ function start(filters: NostrFilter[], relays = [relay]) {
 		onHistoryChange,
 		onReferencedEvent: vi.fn(),
 		onReferencedEventUnavailable: vi.fn(),
-		onError: vi.fn()
+		onError
 	});
 	stops.push(subscription.stop);
-	return { ...subscription, onEvent, onLoadingChange, onHistoryChange };
+	return { ...subscription, onEvent, onLoadingChange, onHistoryChange, onError };
 }
 
 function postRequests() {
@@ -401,6 +401,30 @@ describe('timeline history', () => {
 		}
 	}
 
+	test.each([true, false])(
+		'distinguishes an empty initial result with successful relay=%s',
+		async (hasEose) => {
+			const { onError, onLoadingChange } = start(
+				[{ kinds: [ShortTextNote] }],
+				[relay, 'wss://second.example/']
+			);
+			const [, initial] = postRequests();
+			if (hasEose) {
+				messages.next({
+					type: 'EOSE',
+					from: relay,
+					subId: initial.subId,
+					message: ['EOSE', initial.subId]
+				});
+			}
+			answer(initial);
+			await vi.waitFor(() => expect(onLoadingChange).toHaveBeenLastCalledWith(false));
+			expect(onError).toHaveBeenLastCalledWith(
+				hasEose ? null : expect.stringContaining('Relay error')
+			);
+		}
+	);
+
 	test('caps each combined backward page in event order and advances only to adopted events', async () => {
 		const filters = [{ kinds: [ShortTextNote] }, { kinds: [ShortTextNote], authors: [first] }];
 		const { loadOlder, onEvent, onHistoryChange } = start(filters, [
@@ -418,22 +442,29 @@ describe('timeline history', () => {
 			);
 		}
 
-		const initialPosts = posts(25, 200, 1);
-		initial.packets.next({ event: initialPosts[4] });
-		const livePost = posts(1, 10, 300)[0];
+		const boundary = Number(initial.filters[0].until);
+		const initialPosts = posts(25, boundary, 1);
+		initial.packets.next({ event: initialPosts[0] });
+		const livePost = posts(1, boundary + 10, 300)[0];
 		live.packets.next({ event: livePost });
-		expect(onEvent).toHaveBeenCalledExactlyOnceWith(livePost, { phase: 'live' });
+		live.packets.next({ event: initialPosts[0] });
+		expect(onEvent.mock.calls).toEqual([
+			[livePost, { phase: 'live' }],
+			[initialPosts[0], { phase: 'live' }]
+		]);
 		finishHistory(initial, ...initialPosts.toReversed());
 		await vi.waitFor(() => expect(onHistoryChange).toHaveBeenLastCalledWith('ready'));
-		expect(onEvent.mock.calls.slice(1).map(([event]) => event)).toEqual(initialPosts.slice(0, 20));
+		expect(onEvent.mock.calls.slice(2).map(([event]) => event)).toEqual(
+			initialPosts.slice(0, 20).filter((event) => event !== initialPosts[0])
+		);
 
 		const storePage = vi.fn<(events: Nostr.Event[]) => Promise<void>>(async () => {});
 		loadOlder(100, storePage);
 		const history = postRequests().at(-1)!;
 		expect(history.filters).toEqual(
-			filters.map((filter) => ({ ...filter, until: 191, limit: 100 }))
+			filters.map((filter) => ({ ...filter, until: boundary - 9, limit: 100 }))
 		);
-		const olderPosts = posts(125, 190, 100);
+		const olderPosts = posts(125, boundary - 10, 100);
 		finishHistory(history, ...olderPosts.toReversed(), olderPosts[0]);
 		await vi.waitFor(() => expect(onHistoryChange).toHaveBeenLastCalledWith('ready'));
 		expect(storePage.mock.calls[0][0]).toEqual(olderPosts.slice(0, 100));
@@ -441,7 +472,7 @@ describe('timeline history', () => {
 		expect(
 			postRequests()
 				.at(-1)
-				?.filters.every(({ until }) => until === 141)
+				?.filters.every(({ until }) => until === boundary - 59)
 		).toBe(true);
 	});
 

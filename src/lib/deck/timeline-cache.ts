@@ -2,7 +2,11 @@ import Dexie from 'dexie';
 import { sessionCacheDb } from '$lib/platform/session-cache-database';
 import { loadEventsByIds, storeEvents } from '$lib/nostr/event-cache';
 import type * as Nostr from 'nostr-typedef';
-import type { TimelineRequest } from './timeline-runtime';
+import {
+	maxVisibleTimelineEvents,
+	timelinePageSize,
+	type TimelineRequest
+} from './timeline-runtime';
 
 export type CachedTimelineEvent = {
 	timelineEventKey: string;
@@ -13,7 +17,7 @@ export type CachedTimelineEvent = {
 	sortCreatedAt: number;
 };
 
-type TimelineCursor = {
+export type TimelineCursor = {
 	createdAt: number;
 	eventId: string;
 };
@@ -97,14 +101,15 @@ export async function loadOlderTimelineEvents(
 	columnId: string,
 	timelineKey: string,
 	cursor: TimelineCursor,
-	limit: number
+	limit: number,
+	includeCursor = false
 ) {
 	const entries = await cachedTimelineEvents
 		.where('[columnId+timelineKey+sortCreatedAt+eventId]')
 		.between(
 			[columnId, timelineKey, -cursor.createdAt, cursor.eventId],
 			[columnId, timelineKey, Dexie.maxKey, Dexie.maxKey],
-			false,
+			includeCursor,
 			true
 		)
 		.limit(limit)
@@ -117,7 +122,8 @@ export async function loadNewerTimelineEvents(
 	columnId: string,
 	timelineKey: string,
 	cursor: TimelineCursor,
-	limit: number
+	limit: number,
+	includeCursor = false
 ) {
 	const entries = await cachedTimelineEvents
 		.where('[columnId+timelineKey+sortCreatedAt+eventId]')
@@ -125,7 +131,7 @@ export async function loadNewerTimelineEvents(
 			[columnId, timelineKey, Dexie.minKey, Dexie.minKey],
 			[columnId, timelineKey, -cursor.createdAt, cursor.eventId],
 			true,
-			false
+			includeCursor
 		)
 		.reverse()
 		.limit(limit)
@@ -170,6 +176,53 @@ export async function hasNewerTimelineEvents(
 		.count();
 
 	return count > 0;
+}
+
+export async function loadTimelinePage(
+	columnId: string,
+	timelineKey: string,
+	direction: 'older' | 'newer' | 'oldest',
+	cursor?: TimelineCursor
+) {
+	return sessionCacheDb.transaction(
+		'r',
+		sessionCacheDb.table('events'),
+		cachedTimelineEvents,
+		async () => {
+			const limit = maxVisibleTimelineEvents + timelinePageSize;
+			let page: Awaited<ReturnType<typeof entriesToEvents>>;
+			if (direction === 'oldest') {
+				const entries = await getTimelineRange(columnId, timelineKey)
+					.reverse()
+					.limit(maxVisibleTimelineEvents)
+					.toArray();
+				page = await entriesToEvents(entries.reverse());
+			} else {
+				const loadPage = direction === 'older' ? loadOlderTimelineEvents : loadNewerTimelineEvents;
+				page = cursor
+					? await loadPage(columnId, timelineKey, cursor, limit, true)
+					: await loadLatestTimelineEvents(columnId, timelineKey, limit);
+			}
+			// The indexed range determines membership. The display can order that range differently.
+			const entries =
+				direction === 'older'
+					? page.entries.slice(-maxVisibleTimelineEvents)
+					: page.entries.slice(0, maxVisibleTimelineEvents);
+			const head = entries[0];
+			const tail = entries.at(-1);
+			const [hasOlderStored, hasNewerStored] = await Promise.all([
+				tail ? hasOlderTimelineEvents(columnId, timelineKey, tail) : false,
+				head ? hasNewerTimelineEvents(columnId, timelineKey, head) : false
+			]);
+			return {
+				eventIds: entries.map(({ eventId }) => eventId),
+				eventsById: page.eventsById,
+				cacheWindow: head && tail && hasNewerStored ? { head, tail } : null,
+				hasOlderStored,
+				hasNewerStored
+			};
+		}
+	);
 }
 
 function getTimelineRange(columnId: string, timelineKey: string) {

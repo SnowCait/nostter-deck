@@ -186,7 +186,7 @@
 	});
 </script>
 
-{#if runtime.error && (!notificationsColumn || entries.length === 0)}
+{#if runtime.error && runtime.visibleEventIds.length === 0}
 	<div
 		class={[
 			'flex items-center justify-center p-6 text-center font-semibold text-rose-600 dark:text-rose-400',

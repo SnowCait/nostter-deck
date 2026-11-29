@@ -1,14 +1,7 @@
 import { ShortTextNote } from 'nostr-tools/kinds';
 import { getQuoteTags } from '$lib/nostr/posts';
 import { loadEventsByIds, storeEvent } from '$lib/nostr/event-cache';
-import {
-	clearTimelineColumn,
-	hasNewerTimelineEvents,
-	hasOlderTimelineEvents,
-	loadNewerTimelineEvents,
-	loadOlderTimelineEvents,
-	storeTimelineEvents
-} from './timeline-cache';
+import { clearTimelineColumn, loadTimelinePage, storeTimelineEvents } from './timeline-cache';
 import {
 	emptyTimelineRuntime,
 	getTimelineRequest,
@@ -46,10 +39,7 @@ export function createTimelineController({
 		setRuntime,
 		updateRuntime,
 		loadEventsByIds,
-		loadOlderTimelineEvents,
-		loadNewerTimelineEvents,
-		hasOlderTimelineEvents,
-		hasNewerTimelineEvents
+		loadPage: loadTimelinePage
 	});
 	const eventBatcher = createTimelineEventBatcher({
 		getRuntime,
@@ -157,7 +147,7 @@ export function createTimelineController({
 		const { timelineKey } = runtime;
 		subscriptionManager.loadOlder(columnId, timelinePageSize, async (events, signal) => {
 			await storeTimelineEvents(columnId, timelineKey, events, signal);
-			await pagination.showOlderRelayPage(columnId, runtime, events, signal);
+			await pagination.showOlderRelayPage(columnId, runtime, signal);
 		});
 	}
 

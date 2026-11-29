@@ -1,9 +1,11 @@
 import {
 	emptyTimelineRuntime,
+	maxVisibleTimelineEvents,
+	mergeLiveEventIds,
 	mergeTimelineEventBatch,
 	type TimelineRuntime
 } from './timeline-runtime';
-import { pruneLoadedEvents, trimVisibleEventIds } from './timeline-pagination';
+import { pruneLoadedEvents } from './timeline-pagination';
 import type { TimelineEventPhase } from '$lib/nostr/timeline';
 import type * as Nostr from 'nostr-typedef';
 
@@ -126,10 +128,14 @@ export function createTimelineEventBatcher({
 		);
 
 		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
-		if (runtime.timelineKey !== pendingBatch.timelineKey || runtime.hasNewerStored) {
+		if (runtime.timelineKey !== pendingBatch.timelineKey) {
 			return;
 		}
 
+		const initialIds = events.flatMap(({ event, phase }) =>
+			phase === 'initial' ? [event.id] : []
+		);
+		const liveIds = events.flatMap(({ event, phase }) => (phase === 'live' ? [event.id] : []));
 		const runtimeWithEvents = {
 			...runtime,
 			loadedEventsById: {
@@ -137,12 +143,17 @@ export function createTimelineEventBatcher({
 				...Object.fromEntries(events.map(({ event }) => [event.id, event]))
 			}
 		};
-		const nextVisibleEventIds = mergeTimelineEventBatch(
-			runtimeWithEvents,
-			events.flatMap(({ event, phase }) => (phase === 'initial' ? [event.id] : [])),
-			events.flatMap(({ event, phase }) => (phase === 'live' ? [event.id] : []))
+		const liveEventIds = mergeLiveEventIds(runtime.liveEventIds, liveIds).slice(
+			0,
+			maxVisibleTimelineEvents
 		);
-		const trimmedVisibleEventIds = trimVisibleEventIds(nextVisibleEventIds, 'older');
+		if (runtime.cacheWindow || runtime.isLoadingOlder || runtime.isLoadingNewer) {
+			setRuntime(columnId, pruneLoadedEvents({ ...runtimeWithEvents, liveEventIds }));
+			return;
+		}
+		const nextVisibleEventIds = mergeTimelineEventBatch(runtimeWithEvents, initialIds, liveIds);
+
+		const trimmedVisibleEventIds = nextVisibleEventIds.slice(0, maxVisibleTimelineEvents);
 		const referencedEvents = [...pendingBatch.referencedEvents.values()].flatMap(
 			({ sourceId, event }) =>
 				trimmedVisibleEventIds.includes(sourceId) ? [[event.id, event] as const] : []
@@ -152,6 +163,7 @@ export function createTimelineEventBatcher({
 			columnId,
 			pruneLoadedEvents({
 				...runtimeWithEvents,
+				liveEventIds,
 				visibleEventIds: trimmedVisibleEventIds,
 				loadedEventsById: {
 					...runtimeWithEvents.loadedEventsById,
@@ -192,18 +204,13 @@ export function createTimelineEventBatcher({
 }
 
 export function deduplicatePendingEvents(events: PendingTimelineEvent[]) {
-	const seenEventIds = new Set<string>();
-	const deduplicatedEvents: PendingTimelineEvent[] = [];
-
-	for (let index = events.length - 1; index >= 0; index -= 1) {
-		const pendingEvent = events[index];
-		if (seenEventIds.has(pendingEvent.event.id)) {
+	const byId = new Map<string, PendingTimelineEvent>();
+	for (const entry of events) {
+		if (entry.phase === 'initial' && byId.get(entry.event.id)?.phase === 'live') {
 			continue;
 		}
-
-		seenEventIds.add(pendingEvent.event.id);
-		deduplicatedEvents.push(pendingEvent);
+		byId.delete(entry.event.id);
+		byId.set(entry.event.id, entry);
 	}
-
-	return deduplicatedEvents.reverse();
+	return [...byId.values()];
 }

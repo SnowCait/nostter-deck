@@ -2,6 +2,9 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import type * as Nostr from 'nostr-typedef';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createTimelineEventBatcher } from './timeline-event-batcher';
+import { createTimelinePagination } from './timeline-pagination';
+import { emptyTimelineRuntime, type TimelineRuntime } from './timeline-runtime';
 import { sessionCacheDb } from '$lib/platform/session-cache-database';
 import { loadEventById, loadEventsByIds, storeEvent, storeEvents } from '$lib/nostr/event-cache';
 import {
@@ -11,6 +14,7 @@ import {
 	loadLatestTimelineEvents,
 	loadNewerTimelineEvents,
 	loadOlderTimelineEvents,
+	loadTimelinePage,
 	resetSessionTimelineCache,
 	storeTimelineEvent,
 	storeTimelineEvents
@@ -42,6 +46,77 @@ afterEach(() => vi.restoreAllMocks());
 afterAll(() => sessionCacheDb.close());
 
 describe('shared session event and Deck timeline cache', () => {
+	test('pages through the cached range while more than a window of live posts arrive', async () => {
+		const initial = Array.from({ length: 300 }, (_, index) =>
+			event(`initial-${index}`, 300 - index)
+		);
+		await storeTimelineEvents('column', 'key', initial);
+		const recent = initial.slice(0, 200).toReversed();
+		let runtime: TimelineRuntime = {
+			...emptyTimelineRuntime('key'),
+			visibleEventIds: recent.map(({ id }) => id),
+			liveEventIds: recent.map(({ id }) => id),
+			loadedEventsById: Object.fromEntries(recent.map((event) => [event.id, event])),
+			hasOlderStored: true
+		};
+		const runtimeStore = {
+			getRuntime: () => runtime,
+			setRuntime: (_columnId: string, next: TimelineRuntime) => {
+				runtime = next;
+			},
+			updateRuntime: (_columnId: string, patch: Partial<TimelineRuntime>) => {
+				runtime = { ...runtime, ...patch };
+			}
+		};
+		const firstRead = Promise.withResolvers<void>();
+		const publishPage = Promise.withResolvers<void>();
+		const loadPage = vi.fn(loadTimelinePage).mockImplementationOnce(async (...args) => {
+			const page = await loadTimelinePage(...args);
+			firstRead.resolve();
+			await publishPage.promise;
+			return page;
+		});
+		const pagination = createTimelinePagination({ ...runtimeStore, loadEventsByIds, loadPage });
+		const batcher = createTimelineEventBatcher({
+			...runtimeStore,
+			storeEvent,
+			storeTimelineEvents,
+			hydrateReferencedEvents: pagination.hydrateReferencedEvents
+		});
+		const older = pagination.loadOlder('column');
+		await firstRead.promise;
+		const live = Array.from({ length: 220 }, (_, index) => event(`live-${index}`, 301 + index));
+		for (const post of live) {
+			batcher.addEvent('column', 'key', post, 'live');
+		}
+		batcher.flushPendingBatch('column');
+		publishPage.resolve();
+		await older;
+		expect(new Set(runtime.visibleEventIds)).toEqual(
+			new Set(initial.slice(100).map(({ id }) => id))
+		);
+		expect(runtime).toMatchObject({ hasOlderStored: false, hasNewerStored: true });
+
+		const visited = new Set(runtime.visibleEventIds);
+		while (runtime.hasNewerStored) {
+			await pagination.loadNewer('column');
+			expect(runtime.visibleEventIds).toHaveLength(200);
+			runtime.visibleEventIds.forEach((id) => visited.add(id));
+			expect(loadPage.mock.calls.length).toBeLessThan(8);
+		}
+		expect(visited).toEqual(new Set([...initial, ...live].map(({ id }) => id)));
+		expect(runtime.hasOlderStored).toBe(true);
+
+		const newest = event('newest', 600);
+		const backdated = event('backdated', 5);
+		batcher.addEvent('column', 'key', newest, 'live');
+		batcher.addEvent('column', 'key', backdated, 'live');
+		batcher.flushPendingBatch('column');
+		expect(runtime.visibleEventIds.slice(0, 2)).toEqual([backdated.id, newest.id]);
+		expect(runtime.hasNewerStored).toBe(false);
+		batcher.stop();
+	});
+
 	test('opens existing version 1 data without changing its schema or records', async () => {
 		sessionCacheDb.close();
 		const legacy = new Dexie('nostter-deck-session');

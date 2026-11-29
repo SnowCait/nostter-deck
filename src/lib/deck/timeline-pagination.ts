@@ -3,47 +3,18 @@ import {
 	getReferencedEventId,
 	maxVisibleTimelineEvents,
 	mergeTimelineEventIds,
-	timelinePageSize,
 	type TimelineRuntime
 } from './timeline-runtime';
 import type * as Nostr from 'nostr-typedef';
 
-export type TimelineCursor = {
-	createdAt: number;
-	eventId: string;
-};
-
-type TimelineCachePage = {
-	eventsById: Record<string, Nostr.Event>;
-};
+import type { loadTimelinePage } from './timeline-cache';
 
 type TimelinePaginationOptions = {
 	getRuntime: (columnId: string) => TimelineRuntime | undefined;
 	setRuntime: (columnId: string, runtime: TimelineRuntime) => void;
 	updateRuntime: (columnId: string, patch: Partial<TimelineRuntime>) => void;
 	loadEventsByIds: (eventIds: string[]) => Promise<Record<string, Nostr.Event>>;
-	loadOlderTimelineEvents: (
-		columnId: string,
-		timelineKey: string,
-		cursor: TimelineCursor,
-		limit: number
-	) => Promise<TimelineCachePage>;
-	loadNewerTimelineEvents: (
-		columnId: string,
-		timelineKey: string,
-		cursor: TimelineCursor,
-		limit: number
-	) => Promise<TimelineCachePage>;
-	hasOlderTimelineEvents: (
-		columnId: string,
-		timelineKey: string,
-		cursor: TimelineCursor
-	) => Promise<boolean>;
-	hasNewerTimelineEvents: (
-		columnId: string,
-		timelineKey: string,
-		cursor: TimelineCursor
-	) => Promise<boolean>;
+	loadPage: typeof loadTimelinePage;
 };
 
 export function createTimelinePagination({
@@ -51,10 +22,7 @@ export function createTimelinePagination({
 	setRuntime,
 	updateRuntime,
 	loadEventsByIds,
-	loadOlderTimelineEvents,
-	loadNewerTimelineEvents,
-	hasOlderTimelineEvents,
-	hasNewerTimelineEvents
+	loadPage
 }: TimelinePaginationOptions) {
 	async function hydrateReferencedEvents(columnId: string, signal?: AbortSignal) {
 		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
@@ -81,92 +49,89 @@ export function createTimelinePagination({
 	}
 
 	async function loadCachedPage(columnId: string, side: 'older' | 'newer') {
-		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
+		const runtime = getRuntime(columnId);
 		const older = side === 'older';
 		if (
-			older
-				? runtime.isLoadingOlder || !runtime.hasOlderStored
-				: runtime.isLoadingNewer || !runtime.hasNewerStored
+			!runtime ||
+			runtime.isLoadingOlder ||
+			runtime.isLoadingNewer ||
+			!(older ? runtime.hasOlderStored : runtime.hasNewerStored)
 		) {
 			return;
 		}
 
-		const cursor = getVisibleCursor(runtime, side);
-		if (!cursor) {
-			return;
+		const loading = older ? 'isLoadingOlder' : 'isLoadingNewer';
+		updateRuntime(columnId, { [loading]: true });
+		let hydration: Promise<void> | undefined;
+		try {
+			const page = await loadPage(
+				columnId,
+				runtime.timelineKey,
+				side,
+				older ? runtime.cacheWindow?.head : runtime.cacheWindow?.tail
+			);
+			hydration = applyPage(columnId, runtime, page);
+		} finally {
+			if (getRuntime(columnId)?.timelineKey === runtime.timelineKey) {
+				updateRuntime(columnId, { [loading]: false });
+			}
 		}
-
-		updateRuntime(columnId, older ? { isLoadingOlder: true } : { isLoadingNewer: true });
-		const loadPage = older ? loadOlderTimelineEvents : loadNewerTimelineEvents;
-		const page = await loadPage(columnId, runtime.timelineKey, cursor, timelinePageSize);
-		await applyPage(columnId, runtime, page.eventsById, side);
+		await hydration;
 	}
 
 	async function showOlderRelayPage(
 		columnId: string,
 		anchor: TimelineRuntime,
-		events: Nostr.Event[],
 		signal: AbortSignal
 	) {
-		await applyPage(
-			columnId,
-			anchor,
-			Object.fromEntries(events.map((event) => [event.id, event])),
-			'older',
-			signal
-		);
+		if (signal.aborted) {
+			return;
+		}
+		const page = await loadPage(columnId, anchor.timelineKey, 'oldest');
+		await applyPage(columnId, anchor, page, signal);
 	}
 
-	async function applyPage(
+	function applyPage(
 		columnId: string,
 		anchor: TimelineRuntime,
-		eventsById: Record<string, Nostr.Event>,
-		side: 'older' | 'newer',
+		page: Awaited<ReturnType<typeof loadTimelinePage>>,
 		signal?: AbortSignal
 	) {
-		const { timelineKey } = anchor;
-		while (true) {
-			const runtime = getRuntime(columnId);
-			if (signal?.aborted || runtime?.timelineKey !== timelineKey) {
-				return;
-			}
-			const runtimeWithPage = {
-				...runtime,
-				loadedEventsById: { ...anchor.loadedEventsById, ...runtime.loadedEventsById, ...eventsById }
-			};
-			const merged = mergeTimelineEventIds(runtimeWithPage, [
-				...runtime.visibleEventIds,
-				...anchor.visibleEventIds,
-				...Object.keys(eventsById)
-			]);
-			const next = {
-				...runtimeWithPage,
-				visibleEventIds: trimVisibleEventIds(merged, side === 'older' ? 'newer' : 'older')
-			};
-			const tail = getVisibleCursor(next, 'older');
-			const head = getVisibleCursor(next, 'newer');
-			const [hasOlderStored, hasNewerStored] = await Promise.all([
-				tail ? hasOlderTimelineEvents(columnId, timelineKey, tail) : false,
-				head ? hasNewerTimelineEvents(columnId, timelineKey, head) : false
-			]);
-			if (signal?.aborted) {
-				return;
-			}
-			if (getRuntime(columnId) !== runtime) {
-				continue;
-			}
-			setRuntime(
-				columnId,
-				pruneLoadedEvents({
-					...next,
-					hasOlderStored,
-					hasNewerStored,
-					...(side === 'older' ? { isLoadingOlder: false } : { isLoadingNewer: false })
-				})
-			);
-			break;
+		const runtime = getRuntime(columnId);
+		if (
+			signal?.aborted ||
+			runtime?.timelineKey !== anchor.timelineKey ||
+			page.eventIds.length === 0
+		) {
+			return;
 		}
-		await hydrateReferencedEvents(columnId, signal);
+		const loadedEventsById = { ...runtime.loadedEventsById, ...page.eventsById };
+		const eventIds = page.cacheWindow
+			? page.eventIds
+			: [
+					...new Set([
+						...page.eventIds,
+						...runtime.liveEventIds.filter(
+							(id) => !anchor.liveEventIds.includes(id) && loadedEventsById[id]
+						)
+					])
+				];
+		const visible = mergeTimelineEventIds(
+			{ ...runtime, loadedEventsById, visibleEventIds: [] },
+			eventIds
+		);
+		setRuntime(
+			columnId,
+			pruneLoadedEvents({
+				...runtime,
+				loadedEventsById,
+				visibleEventIds: visible.slice(0, maxVisibleTimelineEvents),
+				cacheWindow: page.cacheWindow,
+				hasOlderStored: page.hasOlderStored || visible.length > maxVisibleTimelineEvents,
+				hasNewerStored: page.hasNewerStored
+			})
+		);
+		return hydrateReferencedEvents(columnId, signal);
 	}
 
 	return {
@@ -192,27 +157,8 @@ export function getMissingReferencedEventIds(runtime: TimelineRuntime) {
 		.filter((eventId) => !runtime.loadedEventsById[eventId]);
 }
 
-export function trimVisibleEventIds(eventIds: string[], trimSide: 'newer' | 'older') {
-	if (eventIds.length <= maxVisibleTimelineEvents) {
-		return eventIds;
-	}
-
-	return trimSide === 'newer'
-		? eventIds.slice(eventIds.length - maxVisibleTimelineEvents)
-		: eventIds.slice(0, maxVisibleTimelineEvents);
-}
-
-export function getVisibleCursor(runtime: TimelineRuntime, side: 'newer' | 'older') {
-	const eventId = side === 'newer' ? runtime.visibleEventIds[0] : runtime.visibleEventIds.at(-1);
-	return getEventCursor(runtime.loadedEventsById[eventId ?? '']);
-}
-
-export function getEventCursor(event?: Nostr.Event): TimelineCursor | null {
-	return event ? { createdAt: event.created_at, eventId: event.id } : null;
-}
-
 export function pruneLoadedEvents(runtime: TimelineRuntime): TimelineRuntime {
-	const retainedEventIds = new Set(runtime.visibleEventIds);
+	const retainedEventIds = new Set([...runtime.visibleEventIds, ...runtime.liveEventIds]);
 	for (const eventId of runtime.visibleEventIds) {
 		const event = runtime.loadedEventsById[eventId];
 		for (const id of event ? getTimelineReferenceIds(runtime, event) : []) {
@@ -222,7 +168,6 @@ export function pruneLoadedEvents(runtime: TimelineRuntime): TimelineRuntime {
 
 	return {
 		...runtime,
-		liveEventIds: runtime.liveEventIds.filter((eventId) => retainedEventIds.has(eventId)),
 		loadedEventsById: Object.fromEntries(
 			Object.entries(runtime.loadedEventsById).filter(([eventId]) => retainedEventIds.has(eventId))
 		)

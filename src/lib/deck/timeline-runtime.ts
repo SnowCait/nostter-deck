@@ -10,7 +10,7 @@ import {
 	repostEventToPost
 } from '$lib/features/posts/post-model';
 import { searchRelays } from '$lib/nostr/relays';
-import { getTimelineKey } from './timeline-cache';
+import { getTimelineKey, type TimelineCursor } from './timeline-cache';
 import type { TimelineHistoryStatus } from '$lib/nostr/timeline';
 import type { Profile } from '$lib/nostr/profiles';
 
@@ -23,6 +23,7 @@ export type TimelineRuntime = {
 	unavailableReferenceEventIds: string[];
 	hasOlderStored: boolean;
 	hasNewerStored: boolean;
+	cacheWindow: { head: TimelineCursor; tail: TimelineCursor } | null;
 	isLoadingOlder: boolean;
 	historyStatus: TimelineHistoryStatus;
 	isLoadingNewer: boolean;
@@ -38,7 +39,6 @@ export type TimelineRequest = {
 
 export const timelinePageSize = 100;
 export const maxVisibleTimelineEvents = 200;
-export const presetTimelineInitialLimit = 20;
 
 export function emptyTimelineRuntime(timelineKey = ''): TimelineRuntime {
 	return {
@@ -49,6 +49,7 @@ export function emptyTimelineRuntime(timelineKey = ''): TimelineRuntime {
 		unavailableReferenceEventIds: [],
 		hasOlderStored: false,
 		hasNewerStored: false,
+		cacheWindow: null,
 		isLoadingOlder: false,
 		historyStatus: 'unavailable',
 		isLoadingNewer: false,
@@ -163,15 +164,12 @@ export function mergeTimelineEventBatch(
 	initialEventIds: string[],
 	liveEventIds: string[]
 ) {
-	const incomingLiveEventIds = uniqueFromEnd(
-		liveEventIds.filter((eventId) => runtime.loadedEventsById[eventId])
+	const nextLiveEventIds = mergeLiveEventIds(runtime.liveEventIds, liveEventIds);
+	const visibleIds = new Set([...runtime.visibleEventIds, ...liveEventIds]);
+	const visibleLiveEventIds = nextLiveEventIds.filter(
+		(id) => visibleIds.has(id) && runtime.loadedEventsById[id]
 	);
-	const incomingLiveEventIdSet = new Set(incomingLiveEventIds);
-	const nextLiveEventIds = [
-		...incomingLiveEventIds,
-		...runtime.liveEventIds.filter((eventId) => !incomingLiveEventIdSet.has(eventId))
-	];
-	const liveEventIdSet = new Set(nextLiveEventIds);
+	const liveEventIdSet = new Set(visibleLiveEventIds);
 	const historicalEventIds = runtime.visibleEventIds.filter(
 		(eventId) => !liveEventIdSet.has(eventId)
 	);
@@ -184,9 +182,13 @@ export function mergeTimelineEventBatch(
 	);
 
 	return [
-		...nextLiveEventIds,
+		...visibleLiveEventIds,
 		...mergeHistoricalEventIds(runtime, historicalEventIds, incomingEventIds)
 	];
+}
+
+export function mergeLiveEventIds(previous: string[], incoming: string[]) {
+	return [...new Set([...incoming.toReversed(), ...previous])];
 }
 
 function mergeHistoricalEventIds(
@@ -268,23 +270,6 @@ function insertHistoricalEventId(
 		incomingEventId,
 		...existingEventIds.slice(insertIndex)
 	];
-}
-
-function uniqueFromEnd(eventIds: string[]) {
-	const seenEventIds = new Set<string>();
-	const uniqueEventIds: string[] = [];
-
-	for (let index = eventIds.length - 1; index >= 0; index -= 1) {
-		const eventId = eventIds[index];
-		if (seenEventIds.has(eventId)) {
-			continue;
-		}
-
-		seenEventIds.add(eventId);
-		uniqueEventIds.push(eventId);
-	}
-
-	return uniqueEventIds;
 }
 
 export function getReferencedEventId(event: Nostr.Event) {

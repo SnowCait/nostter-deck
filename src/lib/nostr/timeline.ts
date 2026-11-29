@@ -20,6 +20,7 @@ import {
 	filter,
 	from,
 	observeOn,
+	onErrorResumeNextWith,
 	reduce,
 	startWith,
 	Subscription,
@@ -52,7 +53,7 @@ type CustomTimelineSubscriptionOptions = {
 	onReferencedEventUnavailable: (referenceEventId: string) => void;
 	onLoadingChange: (isLoading: boolean) => void;
 	onHistoryChange?: (status: TimelineHistoryStatus) => void;
-	onError: (message: string) => void;
+	onError: (message: string | null) => void;
 };
 
 export function startCustomTimelineSubscription({
@@ -115,14 +116,14 @@ export function startCustomTimelineSubscription({
 		excludeKnown: boolean,
 		onResult: (events: Nostr.Event[], received: boolean, failed: boolean) => void
 	) {
-		const request = createRxBackwardReq();
-		const eoseRelays = new Set<string>();
-		let requestFailed = false;
+		const requestName = crypto.randomUUID();
+		const request = createRxBackwardReq(requestName);
+		let receivedEose = false;
 		work.add(
 			rxNostr.createAllMessageObservable().subscribe((packet) => {
-				// rx-nostr 3.7 uses child ID 0 for the first (and only) emission.
-				if (packet.type === 'EOSE' && packet.subId === `${request.rxReqId}:0`) {
-					eoseRelays.add(packet.from);
+				// rx-nostr prefixes wire subscription IDs with the supplied request name.
+				if (packet.type === 'EOSE' && packet.subId.startsWith(requestName)) {
+					receivedEose = true;
 				}
 			})
 		);
@@ -130,13 +131,7 @@ export function startCustomTimelineSubscription({
 			rxNostr
 				.use(request, relayScope)
 				.pipe(
-					catchError((error) => {
-						requestFailed = true;
-						if (!excludeKnown) {
-							onError(formatRelayError(relayUrls.join(', '), error));
-						}
-						return EMPTY;
-					}),
+					onErrorResumeNextWith(),
 					uniq(),
 					toArray(),
 					// The internal completion can precede delivery of the last raw EOSE.
@@ -150,11 +145,7 @@ export function startCustomTimelineSubscription({
 						)
 						.sort((left, right) => compareEvents(right, left))
 						.slice(0, limit);
-					onResult(
-						events,
-						packets.length > 0,
-						requestFailed || eoseRelays.size !== relayUrls.length
-					);
+					onResult(events, packets.length > 0, packets.length === 0 && !receivedEose);
 				})
 		);
 		request.emit(filters);
@@ -179,7 +170,11 @@ export function startCustomTimelineSubscription({
 				.pipe(uniqueLiveEvents)
 				.subscribe({
 					next: ({ event }) => handleTimelineEvent(event, 'live'),
-					error: (error) => onError(formatRelayError(relayUrls.join(', '), error))
+					error: (error) => {
+						if (historicalIds.size === 0 && liveIds.size === 0) {
+							onError(formatRelayError(relayUrls.join(', '), error));
+						}
+					}
 				})
 		);
 		liveReq.emit(
@@ -209,14 +204,19 @@ export function startCustomTimelineSubscription({
 			refreshHistory();
 			return;
 		}
-		collectBackward(work, filters, timelineInitialLimit, false, (events) => {
+		collectBackward(work, filters, timelineInitialLimit, false, (events, _received, failed) => {
 			historyUntil = events.at(-1)?.created_at ?? subscriptionBoundary;
 			for (const event of events) {
-				if (!historicalIds.has(event.id)) {
+				if (!historicalIds.has(event.id) && !liveIds.has(event.id)) {
 					historicalIds.add(event.id);
 					handleTimelineEvent(event, 'initial');
 				}
 			}
+			onError(
+				failed && historicalIds.size === 0 && liveIds.size === 0
+					? formatRelayError(relayUrls.join(', '))
+					: null
+			);
 			work.unsubscribe();
 			setLoading(false);
 			refreshHistory();
@@ -295,6 +295,9 @@ export function startCustomTimelineSubscription({
 			for (const event of events) {
 				historicalIds.add(event.id);
 				requestTimelineEventDetails(event);
+			}
+			if (!failed) {
+				onError(null);
 			}
 			finish(failed);
 		});
@@ -453,17 +456,6 @@ export function startCustomTimelineSubscription({
 
 	setLoading(true);
 	const finishSetup = trackSourceResolution();
-	subscriptions.add(
-		rxNostr.createAllErrorObservable().subscribe(({ from, reason }) => {
-			if (!relayUrls.includes(from)) {
-				return;
-			}
-
-			setLoading(false);
-			onError(formatRelayError(from, reason));
-		})
-	);
-
 	startTimelineFilters(directFilters);
 	for (const { address, filters } of sources.values()) {
 		resolveAddress(address, filters);
@@ -482,6 +474,9 @@ export function startCustomTimelineSubscription({
 
 	function handleTimelineEvent(event: Nostr.Event, phase: TimelineEventPhase) {
 		setLoading(false);
+		if (phase === 'live' && liveIds.size === 1 && historicalIds.size === 0) {
+			onError(null);
+		}
 		onEvent(event, { phase });
 		requestTimelineEventDetails(event);
 	}
@@ -503,6 +498,6 @@ function matchesLatestEventKey(event: Nostr.Event, [pubkey, kind, identifier]: L
 	}
 }
 
-function formatRelayError(relay: string, reason: unknown) {
+function formatRelayError(relay: string, reason?: unknown) {
 	return reason instanceof Error ? `${relay}: ${reason.message}` : `${relay}: Relay error`;
 }

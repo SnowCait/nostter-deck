@@ -8,6 +8,7 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 	page
 }) => {
 	const relay = 'wss://timeline-history.example/';
+	const failingRelay = 'wss://timeline-history-failing.example/';
 	const pubkey = 'a'.repeat(64);
 	const boundary = Math.floor(Date.now() / 1000) - 60;
 	function post(id: string, content: string, created_at: number): Nostr.Event {
@@ -55,6 +56,10 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 			}
 			const send = (event: Nostr.Event) => socket.send(JSON.stringify(['EVENT', id, event]));
 			if (filter.kinds?.includes(ShortTextNote)) {
+				if (socket.url() === failingRelay) {
+					socket.send(JSON.stringify(['CLOSED', id, 'error: unavailable']));
+					return;
+				}
 				expect(socket.url()).toBe(relay);
 				if (filter.until === undefined) {
 					liveRequests.push(id);
@@ -66,7 +71,6 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 					switch (historyFilters.length) {
 						case 1:
 							await waitForFirstResponse;
-							send(sameSecond);
 							socket.send(JSON.stringify(['CLOSED', id, 'error: unavailable']));
 							return;
 						case 2:
@@ -74,6 +78,10 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 							send(sameSecond);
 							break;
 						case 3:
+							send(initial);
+							send(sameSecond);
+							break;
+						case 4:
 							send(older);
 							break;
 					}
@@ -92,7 +100,7 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 	for (const url of defaultRelays) {
 		await dialog.getByRole('checkbox', { name: url, exact: true }).uncheck();
 	}
-	await dialog.getByLabel('Custom relays').fill(relay);
+	await dialog.getByLabel('Custom relays').fill(`${relay}\n${failingRelay}`);
 	await dialog.getByRole('button', { name: 'Save' }).click();
 	const column = deckColumns(page).first();
 	const load = column.getByRole('button', { name: 'Load older posts' });
@@ -108,7 +116,9 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 	await expect(column.getByRole('alert')).toHaveText('Could not load older posts. Try again.');
 	await expect(column.getByText(initial.content)).toBeVisible();
 
+	await load.click();
 	await expect(column.getByText(sameSecond.content)).toBeVisible();
+	await expect(column.getByRole('alert')).toHaveCount(0);
 	await expect(column.getByText(initial.content)).toHaveCount(1);
 	await load.click();
 	await expect(load).toBeEnabled();
@@ -117,7 +127,7 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 	await load.click();
 	await expect(column.getByRole('button', { name: /older posts/ })).toHaveCount(0);
 	expect(historyFilters).toEqual(
-		[boundary, boundary, boundary - 1, boundary - 1].map((until) => ({
+		[boundary, boundary, boundary, boundary - 1, boundary - 1].map((until) => ({
 			...filters,
 			limit: 100,
 			until
