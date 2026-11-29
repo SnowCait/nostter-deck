@@ -310,31 +310,38 @@ describe('follow list controller', () => {
 		await succeed(2);
 	});
 
-	test('keeps pending changes through logout and uses the new signer on explicit retry', async () => {
-		const { controller, activate, attempts, succeed } = harness();
-		await controller.reload();
-		controller.follow(alice);
-		controller.follow(bob);
+	test.each([
+		{ scenario: 'logout', pubkey: null, signer: null },
+		{ scenario: 'account switch', pubkey: otherOwner, signer: otherSigner }
+	])(
+		'keeps pending changes through $scenario and uses the new signer on explicit retry',
+		async ({ pubkey, signer }) => {
+			const { controller, activate, attempts, succeed } = harness();
+			await controller.reload();
+			controller.follow(alice);
+			controller.follow(bob);
 
-		expect(activate(null, null)).toBeUndefined();
-		expect(controller.follow(carol)).toBe(false);
-		const published = await succeed(0);
-		expect(controller.event).toEqual(published);
-		expect(controller.isFollowing(bob)).toBe(true);
-		expect(controller.publishError).toMatchObject({ type: 'exception' });
-		expect(controller.retry()).toBe(false);
-		expect(attempts).toHaveLength(1);
+			activate(pubkey, signer);
+			expect(controller.follow(carol)).toBe(false);
+			const published = await succeed(0);
+			expect(controller.event).toEqual(published);
+			expect(controller.isFollowing(bob)).toBe(true);
+			expect(controller.isPublishing).toBe(false);
+			expect(controller.publishError).toMatchObject({ type: 'exception' });
+			expect(controller.retry()).toBe(false);
+			expect(attempts).toHaveLength(1);
 
-		const newSigner: EventSigner = { getPublicKey: vi.fn(), signEvent: vi.fn() };
-		expect(activate(owner, newSigner)).toBe(controller);
-		expect(getLatestFollowList).toHaveBeenCalledExactlyOnceWith(owner);
-		expect(controller.publishError).toMatchObject({ type: 'exception' });
-		expect(attempts).toHaveLength(1);
-		expect(controller.retry()).toBe(true);
-		expect(attempts[1].signer).toBe(newSigner);
-		expect(attempts[1].update.tags).toEqual([...event().tags, ['p', alice, ''], ['p', bob, '']]);
-		expect(attempts[1].update.created_at).toBe(101);
-		await succeed(1);
-		expect(controller.publishError).toBeNull();
-	});
+			const newSigner: EventSigner = { getPublicKey: vi.fn(), signEvent: vi.fn() };
+			expect(activate(owner, newSigner)).toBe(controller);
+			expect(getLatestFollowList).toHaveBeenCalledTimes(pubkey ? 2 : 1);
+			expect(controller.publishError).toMatchObject({ type: 'exception' });
+			expect(attempts).toHaveLength(1);
+			expect(controller.retry()).toBe(true);
+			expect(attempts[1].signer).toBe(newSigner);
+			expect(attempts[1].update.tags).toEqual([...event().tags, ['p', alice, ''], ['p', bob, '']]);
+			expect(attempts[1].update.created_at).toBe(101);
+			await succeed(1);
+			expect(controller.publishError).toBeNull();
+		}
+	);
 });
