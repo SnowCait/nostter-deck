@@ -2,33 +2,43 @@ import type { UserPostsSettings } from '$lib/features/user-posts/domain/user-pos
 import type { ColumnConfig, ColumnSourceKey } from './types';
 import type { NostrFilter } from '$lib/nostr/filters';
 import type { RelaySelection } from '$lib/nostr/relays';
-import type { ChannelPointer, ProfilePointer } from '$lib/nostr/nip19';
+import type { ChannelPointer } from '$lib/nostr/nip19';
 import { combineRelays, defaultRelays } from '$lib/nostr/relays';
 
 export type AddColumnType = ColumnSourceKey | 'custom_timeline' | 'website';
 
 export type AddColumnDraft = {
 	id: string;
-	columnType: AddColumnType;
-	websiteUrl: string | null;
-	notificationsTarget?: string | null;
-	userPostsSettings?: UserPostsSettings | null;
-	followingTarget: ProfilePointer | null;
-	searchQuery: string;
-	channelTarget: ChannelPointer | null;
-	presetTimelineRelays: RelaySelection | null;
-	customTimelineFilters: NostrFilter[] | null;
-	customTimelineRelays: RelaySelection | null;
-};
+} & (
+	| { columnType: 'website'; websiteUrl: string | null }
+	| { columnType: 'timeline_search'; searchQuery: string }
+	| { columnType: 'timeline_user_posts'; userPostsSettings: UserPostsSettings | null }
+	| {
+			columnType: 'timeline_following';
+			followingTargetPubkey: string | null;
+			presetTimelineRelays: RelaySelection | null;
+	  }
+	| {
+			columnType: 'nav_notifications';
+			notificationsTarget: string | null;
+			presetTimelineRelays: RelaySelection | null;
+	  }
+	| {
+			columnType: 'timeline_channel';
+			channelTarget: ChannelPointer | null;
+			presetTimelineRelays: RelaySelection | null;
+	  }
+	| {
+			columnType: 'custom_timeline';
+			customTimelineFilters: NostrFilter[] | null;
+			customTimelineRelays: RelaySelection | null;
+	  }
+);
 
 function getPointerRelaySelection(relays: string[]): RelaySelection {
 	return relays.length > 0
 		? { type: 'custom', urls: combineRelays([...defaultRelays], relays) }
 		: { type: 'default' };
-}
-
-function getFollowingRelaySelection(profile: ProfilePointer): RelaySelection {
-	return { type: 'nip65', pubkey: profile.pubkey };
 }
 
 export function createColumnConfigFromDraft(draft: AddColumnDraft): ColumnConfig | null {
@@ -57,14 +67,17 @@ export function createColumnConfigFromDraft(draft: AddColumnDraft): ColumnConfig
 	}
 
 	if (draft.columnType === 'timeline_following') {
-		return draft.followingTarget
+		return draft.followingTargetPubkey
 			? {
 					id: draft.id,
 					type: 'timeline',
 					timelineKind: 'preset',
 					sourceKey: draft.columnType,
-					pubkey: draft.followingTarget.pubkey,
-					relays: draft.presetTimelineRelays ?? getFollowingRelaySelection(draft.followingTarget),
+					pubkey: draft.followingTargetPubkey,
+					relays: draft.presetTimelineRelays ?? {
+						type: 'nip65',
+						pubkey: draft.followingTargetPubkey
+					},
 					width: 'standard'
 				}
 			: null;
@@ -112,20 +125,15 @@ export function createColumnConfigFromDraft(draft: AddColumnDraft): ColumnConfig
 			: null;
 	}
 
-	if (draft.columnType === 'timeline_channel') {
-		return draft.channelTarget
-			? {
-					id: draft.id,
-					type: 'timeline',
-					timelineKind: 'preset',
-					sourceKey: draft.columnType,
-					channelId: draft.channelTarget.channelId,
-					relays:
-						draft.presetTimelineRelays ?? getPointerRelaySelection(draft.channelTarget.relays),
-					width: 'standard'
-				}
-			: null;
-	}
-
-	return null;
+	return draft.channelTarget
+		? {
+				id: draft.id,
+				type: 'timeline',
+				timelineKind: 'preset',
+				sourceKey: draft.columnType,
+				channelId: draft.channelTarget.channelId,
+				relays: draft.presetTimelineRelays ?? getPointerRelaySelection(draft.channelTarget.relays),
+				width: 'standard'
+			}
+		: null;
 }

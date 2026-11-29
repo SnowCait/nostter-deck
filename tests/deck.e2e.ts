@@ -195,6 +195,18 @@ test.describe('nostter deck', () => {
 		await openDeck(otherPage, { isLoggedIn: true });
 		await expect(sidebar(otherPage).getByRole('button', { name: 'Post' })).toBeVisible();
 
+		await otherPage.getByRole('button', { name: 'Add column' }).first().click();
+		const addDialog = otherPage.getByRole('dialog', { name: 'Add column' });
+		const shortcuts = addDialog.getByRole('group', { name: 'Your account' });
+		const filters = '[{"kinds":[42],"limit":5}]';
+		await selectColumnType(otherPage, 'timeline_search');
+		await addDialog.getByLabel('Search query').fill('keep this query');
+		await selectColumnType(otherPage, 'custom_timeline');
+		await addDialog.getByLabel('REQ filters').fill(filters);
+		const myPosts = shortcuts.getByRole('radio', { name: 'My posts' });
+		await myPosts.locator('..').click();
+		await expect(myPosts).toBeChecked();
+
 		await sidebar(page).getByRole('button', { name: 'Accounts' }).click();
 		await page.getByTestId('account-menu').getByRole('button', { name: 'Remove npub' }).click();
 		await page
@@ -202,6 +214,13 @@ test.describe('nostter deck', () => {
 			.getByRole('button', { name: 'Remove account' })
 			.click();
 
+		await expect(shortcuts).toHaveCount(0);
+		await expect(addDialog.getByRole('radio', { name: 'Following', exact: true })).toBeChecked();
+		await selectColumnType(otherPage, 'timeline_search');
+		await expect(addDialog.getByLabel('Search query')).toHaveValue('keep this query');
+		await selectColumnType(otherPage, 'custom_timeline');
+		await expect(addDialog.getByLabel('REQ filters')).toHaveValue(filters);
+		await addDialog.getByRole('button', { name: 'Cancel' }).click();
 		await expect(sidebar(otherPage).getByRole('button', { name: 'Post' })).toHaveCount(0);
 		await expect(sidebar(otherPage).getByRole('button', { name: 'Log in' })).toBeEnabled();
 

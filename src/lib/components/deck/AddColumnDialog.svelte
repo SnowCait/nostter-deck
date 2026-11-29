@@ -74,7 +74,7 @@
 	let customTimelineFilters = $state('[{"kinds":[1],"limit":20}]');
 	let presetTimelineRelayDraft = $state<RelaySelection | null>({ type: 'default' });
 	let customTimelineRelayDraft = $state<RelaySelection | null>({ type: 'default' });
-	let presetRelayColumnType = $state<AddColumnType | undefined>(defaultColumnType);
+	let presetRelayColumnChoice = $state<ColumnChoice>(defaultColumnType);
 	let previousPresetTargetPubkey = $state('');
 	let wasOpen = $state(false);
 
@@ -96,37 +96,48 @@
 			iconKey: columnTypeIconKeys.website
 		}
 	]);
-	const selectedShortcut = $derived(
-		accountShortcuts.find(({ type }) => selectedChoice === `account:${type}`)?.type
-	);
-	const selectedColumnType = $derived(
-		availableColumnTypes.find(({ value }) => value === selectedChoice)?.value
-	);
-	const followingTarget = $derived(decodeProfilePointer(profileTargetInput));
+	const selectedColumnType = $derived.by((): AddColumnType => {
+		switch (selectedChoice) {
+			case 'account:timeline_following':
+				return 'timeline_following';
+			case 'account:timeline_user_posts':
+				return 'timeline_user_posts';
+			case 'account:nav_notifications':
+				return 'nav_notifications';
+			default:
+				return selectedChoice;
+		}
+	});
+	const isShortcut = $derived(selectedChoice !== selectedColumnType);
+	const followingTargetPubkey = $derived(decodeProfilePointer(profileTargetInput)?.pubkey ?? null);
 	const notificationsTarget = $derived(parseNotificationTarget(profileTargetInput));
-	const presetTargetPubkey = $derived(
-		selectedColumnType === 'nav_notifications'
-			? notificationsTarget
-			: selectedColumnType === 'timeline_following'
-				? followingTarget?.pubkey
-				: null
-	);
+	const presetTargetPubkey = $derived.by(() => {
+		if (isShortcut) {
+			return null;
+		}
+		if (selectedColumnType === 'nav_notifications') {
+			return notificationsTarget;
+		}
+		return selectedColumnType === 'timeline_following' ? followingTargetPubkey : null;
+	});
 	const parsedChannelTarget = $derived(decodeChannelPointer(channelTarget));
 	const parsedCustomTimelineFilters = $derived(parseNostrFilters(customTimelineFilters));
 	const parsedPresetTimelineRelays = $derived(resolvePresetTimelineRelays());
 	const canSaveColumn = $derived(getColumnConfig('') !== null);
 
 	$effect(() => {
-		if (isOpen && (!wasOpen || (selectedShortcut && !activeAccountPubkey))) {
+		if (isOpen && !wasOpen) {
 			resetDraft();
+		} else if (isOpen && isShortcut && !activeAccountPubkey) {
+			selectedChoice = defaultColumnType;
 		}
 		wasOpen = isOpen;
 	});
 
 	$effect(() => {
-		if (presetRelayColumnType !== selectedColumnType) {
-			presetRelayColumnType = selectedColumnType;
-			if (selectedColumnType !== 'timeline_user_posts') {
+		if (presetRelayColumnChoice !== selectedChoice) {
+			presetRelayColumnChoice = selectedChoice;
+			if (isShortcut || selectedColumnType !== 'timeline_user_posts') {
 				userPostsSettings = null;
 			}
 			presetTimelineRelayDraft = { type: 'default' };
@@ -136,7 +147,7 @@
 
 	$effect(() => {
 		if (!presetTargetPubkey) {
-			if (selectedColumnType !== 'nav_notifications') {
+			if (isShortcut || selectedColumnType !== 'nav_notifications') {
 				previousPresetTargetPubkey = '';
 			}
 			return;
@@ -158,30 +169,57 @@
 		previousPresetTargetPubkey = nextPubkey;
 	});
 
-	function getColumnConfig(id: string) {
-		const columnType = selectedShortcut ?? selectedColumnType;
-		if (!columnType || (selectedShortcut && !activeAccountPubkey)) {
+	function getColumnConfig(id: string): ColumnConfig | null {
+		const shortcutPubkey = isShortcut ? activeAccountPubkey : null;
+		if (isShortcut && !shortcutPubkey) {
 			return null;
 		}
 
-		const shortcutPubkey = selectedShortcut ? activeAccountPubkey : null;
-		return createColumnConfigFromDraft({
-			id,
-			columnType,
-			websiteUrl: normalizedWebsiteUrl,
-			followingTarget: shortcutPubkey ? { pubkey: shortcutPubkey, relays: [] } : followingTarget,
-			notificationsTarget: shortcutPubkey ?? notificationsTarget,
-			userPostsSettings: shortcutPubkey
-				? resolveUserPostsSettings(createUserPostsDraft(shortcutPubkey))
-				: userPostsSettings,
-			searchQuery,
-			channelTarget: parsedChannelTarget,
-			presetTimelineRelays: shortcutPubkey
-				? { type: 'nip65', pubkey: shortcutPubkey }
-				: parsedPresetTimelineRelays,
-			customTimelineFilters: parsedCustomTimelineFilters,
-			customTimelineRelays: customTimelineRelayDraft
-		});
+		const columnType = selectedColumnType;
+		switch (columnType) {
+			case 'timeline_following':
+				return createColumnConfigFromDraft({
+					id,
+					columnType,
+					followingTargetPubkey: shortcutPubkey ?? followingTargetPubkey,
+					presetTimelineRelays: shortcutPubkey ? null : parsedPresetTimelineRelays
+				});
+			case 'timeline_user_posts':
+				return createColumnConfigFromDraft({
+					id,
+					columnType,
+					userPostsSettings: shortcutPubkey
+						? resolveUserPostsSettings(createUserPostsDraft(shortcutPubkey))
+						: userPostsSettings
+				});
+			case 'nav_notifications':
+				return createColumnConfigFromDraft({
+					id,
+					columnType,
+					notificationsTarget: shortcutPubkey ?? notificationsTarget,
+					presetTimelineRelays: shortcutPubkey
+						? { type: 'nip65', pubkey: shortcutPubkey }
+						: parsedPresetTimelineRelays
+				});
+			case 'timeline_search':
+				return createColumnConfigFromDraft({ id, columnType, searchQuery });
+			case 'timeline_channel':
+				return createColumnConfigFromDraft({
+					id,
+					columnType,
+					channelTarget: parsedChannelTarget,
+					presetTimelineRelays: parsedPresetTimelineRelays
+				});
+			case 'custom_timeline':
+				return createColumnConfigFromDraft({
+					id,
+					columnType,
+					customTimelineFilters: parsedCustomTimelineFilters,
+					customTimelineRelays: customTimelineRelayDraft
+				});
+			case 'website':
+				return createColumnConfigFromDraft({ id, columnType, websiteUrl: normalizedWebsiteUrl });
+		}
 	}
 
 	function resetDraft() {
@@ -194,7 +232,7 @@
 		customTimelineFilters = '[{"kinds":[1],"limit":20}]';
 		presetTimelineRelayDraft = { type: 'default' };
 		customTimelineRelayDraft = { type: 'default' };
-		presetRelayColumnType = defaultColumnType;
+		presetRelayColumnChoice = defaultColumnType;
 		previousPresetTargetPubkey = '';
 	}
 
@@ -292,7 +330,7 @@
 			</div>
 		</div>
 
-		{#if selectedColumnType === 'timeline_following' || selectedColumnType === 'nav_notifications'}
+		{#if !isShortcut && (selectedColumnType === 'timeline_following' || selectedColumnType === 'nav_notifications')}
 			<label
 				class={[
 					'mt-4 mb-2 block font-semibold text-slate-700 dark:text-slate-300',
@@ -323,9 +361,7 @@
 					{profileRelays}
 				/>
 			</div>
-		{/if}
-
-		{#if selectedColumnType === 'timeline_user_posts'}
+		{:else if !isShortcut && selectedColumnType === 'timeline_user_posts'}
 			<div class="mt-4">
 				<UserPostsFields
 					id="add-user-posts"
@@ -333,9 +369,7 @@
 					onChange={(settings) => (userPostsSettings = settings)}
 				/>
 			</div>
-		{/if}
-
-		{#if selectedColumnType === 'timeline_search'}
+		{:else if !isShortcut && selectedColumnType === 'timeline_search'}
 			<label
 				class={[
 					'mt-4 mb-2 block font-semibold text-slate-700 dark:text-slate-300',
@@ -353,9 +387,7 @@
 				]}
 				bind:value={searchQuery}
 			/>
-		{/if}
-
-		{#if selectedColumnType === 'timeline_channel'}
+		{:else if !isShortcut && selectedColumnType === 'timeline_channel'}
 			<label
 				class={[
 					'mt-4 mb-2 block font-semibold text-slate-700 dark:text-slate-300',
@@ -385,9 +417,7 @@
 					{profileRelays}
 				/>
 			</div>
-		{/if}
-
-		{#if selectedColumnType === 'custom_timeline'}
+		{:else if !isShortcut && selectedColumnType === 'custom_timeline'}
 			<div class="mt-4 mb-2 flex items-center justify-between gap-2">
 				<label
 					class={['block font-semibold text-slate-700 dark:text-slate-300', textClass.control]}
@@ -416,7 +446,7 @@
 					{profileRelays}
 				/>
 			</div>
-		{:else if selectedColumnType === 'website'}
+		{:else if !isShortcut && selectedColumnType === 'website'}
 			<label
 				class={[
 					'mt-4 mb-2 block font-semibold text-slate-700 dark:text-slate-300',
