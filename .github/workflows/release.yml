@@ -186,24 +186,18 @@ jobs:
         id: draft
         shell: bash
         env:
-          FIRST_RELEASE: ${{ needs.plan.outputs.first-release }}
           PREVIOUS_REF: ${{ needs.plan.outputs.previous-ref }}
           RELEASE_TAG: ${{ needs.plan.outputs.release-tag }}
           RELEASE_SHA: ${{ needs.update-version.outputs.commit-sha }}
         run: |
-          tags=$(git ls-remote --tags --refs --sort=-version:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" | cut -f2)
-          latest_ref=$(awk '/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ {print; exit}' <<< "$tags")
+          latest_ref=$(git ls-remote --tags --refs --sort=-version:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" |
+            awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ && !found {print $2; found=1}')
           if [[ "$latest_ref" != "${PREVIOUS_REF:+refs/tags/$PREVIOUS_REF}" ]]; then
             echo 'The latest release tag does not match the release plan.' >&2
             exit 1
           fi
-          if grep -Fxq "refs/tags/$RELEASE_TAG" <<< "$tags"; then
-            echo "Release tag $RELEASE_TAG already exists." >&2
-            exit 1
-          fi
-
           notes=()
-          if [[ "$FIRST_RELEASE" != true ]]; then
+          if [[ -n "$PREVIOUS_REF" ]]; then
             notes+=(--notes-start-tag "$PREVIOUS_REF")
           fi
           shopt -s failglob

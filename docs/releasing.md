@@ -83,6 +83,10 @@ Do not run releases concurrently or publish an older release after a newer one.
 
 If publishing fails partially, complete the same release before starting another release.
 
-If draft creation or package upload fails, verify that the release is still unpublished, delete any incomplete draft, and rerun the failed jobs in the same workflow run. If Pages deployment or GitHub Release publication fails, keep the draft and rerun the failed jobs in the same workflow run.
+If the `prepare-release` job fails, verify that publication of the same release has not started, delete any remaining draft for that release, and rerun the failed job in the same workflow run.
+
+If Pages deployment fails, keep the draft and rerun the failed job in the same workflow run.
+
+If GitHub Release publication fails, check its actual publication status. If it is unpublished, rerun the failed job in the same workflow run. If it is already published, do not publish it again.
 
 Do not modify published release tags or replace published application packages with different builds. Release subsequent fixes under a new version.
