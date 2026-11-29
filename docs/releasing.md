@@ -4,11 +4,12 @@
 
 Use `MAJOR.MINOR.PATCH` version numbers based on the impact of changes on users.
 
-- **MAJOR**: Backward-incompatible changes to user-facing functionality, supported platforms, or persisted user data.
-- **MINOR**: Backward-compatible additions and enhancements to user-facing functionality.
-- **PATCH**: Bug fixes, UI and UX improvements to existing functionality, wording and display format improvements, performance improvements, security fixes, and dependency updates affecting the distributed application.
+- **MAJOR**: Changes that substantially affect users' ability to continue using the application, such as removing support for a platform or a major feature, or making existing user data unusable.
+- **MINOR**: Additions or enhancements to user-facing functionality and changes to existing functionality or its use that do not qualify as MAJOR, including backward-incompatible changes with limited impact, such as reorganizing settings.
+- **PATCH**: Bug fixes, UI and UX improvements, wording and display format improvements, performance improvements, security fixes, and dependency updates affecting the distributed application, while preserving existing functionality.
+- **NONE**: Changes with no user impact, such as documentation, development tooling, CI, and internal refactoring.
 
-Distinguish MINOR and PATCH by whether a change adds or enhances functionality or operations available to users, or only improves the quality of existing functionality. Adding a new column type or setting is MINOR. Improving an existing input label, placeholder, or identifier display format is PATCH.
+Distinguish MAJOR and MINOR by the impact on users' continued use, not solely by backward compatibility. Distinguish MINOR and PATCH by whether a change adds or changes functionality or operations available to users, or improves the quality of existing functionality.
 
 Classify changes by their impact on users, not by their size, implementation difficulty, or issue type.
 
@@ -28,10 +29,6 @@ Assign exactly one release label to each pull request before merging.
 | `release:minor` | MINOR version increment |
 | `release:patch` | PATCH version increment |
 | `release:none`  | No release required     |
-
-Determine release impact independently of issue types and implementation details.
-
-Documentation, development tooling, CI changes, and internal refactoring that do not affect users generally do not require a release.
 
 Validate release labels before merging.
 
