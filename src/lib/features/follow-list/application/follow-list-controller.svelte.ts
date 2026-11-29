@@ -96,10 +96,7 @@ function createFollowListController(
 		state.publishError = false;
 
 		try {
-			while (true) {
-				if (!state.desired) {
-					return;
-				}
+			while (state.desired) {
 				const signer = getSigner();
 				if (!signer) {
 					break;
