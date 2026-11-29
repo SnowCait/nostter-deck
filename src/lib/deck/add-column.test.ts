@@ -1,17 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createColumnConfigFromDraft, type AddColumnDraft } from './add-column';
 
-const baseDraft: AddColumnDraft = {
-	id: 'column-1',
-	columnType: 'website',
-	websiteUrl: null,
-	followingTarget: null,
-	searchQuery: '',
-	channelTarget: null,
-	presetTimelineRelays: null,
-	customTimelineFilters: null,
-	customTimelineRelays: null
-};
+const baseDraft = { id: 'column-1' };
 
 describe('column config drafts', () => {
 	test('creates a website column config', () => {
@@ -34,7 +24,8 @@ describe('column config drafts', () => {
 			createColumnConfigFromDraft({
 				...baseDraft,
 				columnType: 'timeline_following',
-				followingTarget: { pubkey: 'a'.repeat(64), relays: ['wss://relay.example/'] }
+				followingTargetPubkey: 'a'.repeat(64),
+				presetTimelineRelays: null
 			})
 		).toEqual({
 			id: 'column-1',
@@ -69,7 +60,8 @@ describe('column config drafts', () => {
 			createColumnConfigFromDraft({
 				...baseDraft,
 				columnType: 'timeline_channel',
-				channelTarget: { channelId: 'b'.repeat(64), relays: ['wss://relay.example/'] }
+				channelTarget: { channelId: 'b'.repeat(64), relays: ['wss://relay.example/'] },
+				presetTimelineRelays: null
 			})
 		).toEqual({
 			id: 'column-1',
@@ -85,12 +77,12 @@ describe('column config drafts', () => {
 		});
 	});
 
-	test('uses explicit preset timeline relays over pointer hints', () => {
+	test('uses explicit relays for a Following Timeline column', () => {
 		expect(
 			createColumnConfigFromDraft({
 				...baseDraft,
 				columnType: 'timeline_following',
-				followingTarget: { pubkey: 'a'.repeat(64), relays: ['wss://relay.example/'] },
+				followingTargetPubkey: 'a'.repeat(64),
 				presetTimelineRelays: { type: 'default' }
 			})
 		).toMatchObject({
@@ -118,12 +110,30 @@ describe('column config drafts', () => {
 	});
 
 	test.each([
-		{ columnType: 'website' as const },
-		{ columnType: 'timeline_following' as const },
-		{ columnType: 'timeline_search' as const, searchQuery: '   ' },
-		{ columnType: 'timeline_channel' as const },
-		{ columnType: 'custom_timeline' as const }
-	])('returns null when required draft data is missing for $columnType', (draft) => {
-		expect(createColumnConfigFromDraft({ ...baseDraft, ...draft })).toBeNull();
-	});
+		{ ...baseDraft, columnType: 'website', websiteUrl: null },
+		{
+			...baseDraft,
+			columnType: 'timeline_following',
+			followingTargetPubkey: null,
+			presetTimelineRelays: null
+		},
+		{ ...baseDraft, columnType: 'timeline_search', searchQuery: '   ' },
+		{
+			...baseDraft,
+			columnType: 'timeline_channel',
+			channelTarget: null,
+			presetTimelineRelays: null
+		},
+		{
+			...baseDraft,
+			columnType: 'custom_timeline',
+			customTimelineFilters: null,
+			customTimelineRelays: null
+		}
+	] satisfies AddColumnDraft[])(
+		'returns null when required draft data is missing for $columnType',
+		(draft) => {
+			expect(createColumnConfigFromDraft(draft)).toBeNull();
+		}
+	);
 });

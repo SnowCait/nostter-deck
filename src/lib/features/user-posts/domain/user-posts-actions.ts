@@ -17,6 +17,15 @@ export type UserPostsDraft = Omit<UserPostsSettings, 'pubkey' | 'relays'> & {
 	relays: RelaySelection | null;
 };
 
+export function createUserPostsDraft(target: string, settings?: UserPostsSettings): UserPostsDraft {
+	return {
+		target,
+		relays: settings?.relays ?? { type: 'nip65', pubkey: '' },
+		includeReplies: settings?.includeReplies ?? true,
+		includeReposts: settings?.includeReposts ?? true
+	};
+}
+
 export function parseUserPostsTarget(input: string) {
 	return normalizePubkey(input.trim()) ?? normalizePubkey(decodeProfilePointer(input)?.pubkey);
 }

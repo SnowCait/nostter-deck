@@ -359,6 +359,7 @@
 
 <AddColumnDialog
 	bind:isOpen={isColumnDialogOpen}
+	activeAccountPubkey={isLoggedIn ? accountPubkey : null}
 	{textClass}
 	accountRelayOptions={relaySelectionController.accountRelayOptions}
 	{getProfile}

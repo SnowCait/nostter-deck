@@ -195,6 +195,18 @@ test.describe('nostter deck', () => {
 		await openDeck(otherPage, { isLoggedIn: true });
 		await expect(sidebar(otherPage).getByRole('button', { name: 'Post' })).toBeVisible();
 
+		await otherPage.getByRole('button', { name: 'Add column' }).first().click();
+		const addDialog = otherPage.getByRole('dialog', { name: 'Add column' });
+		const shortcuts = addDialog.getByRole('group', { name: 'Your account' });
+		const filters = '[{"kinds":[42],"limit":5}]';
+		await selectColumnType(otherPage, 'timeline_search');
+		await addDialog.getByLabel('Search query').fill('keep this query');
+		await selectColumnType(otherPage, 'custom_timeline');
+		await addDialog.getByLabel('REQ filters').fill(filters);
+		const myPosts = shortcuts.getByRole('radio', { name: 'My posts' });
+		await myPosts.locator('..').click();
+		await expect(myPosts).toBeChecked();
+
 		await sidebar(page).getByRole('button', { name: 'Accounts' }).click();
 		await page.getByTestId('account-menu').getByRole('button', { name: 'Remove npub' }).click();
 		await page
@@ -202,6 +214,13 @@ test.describe('nostter deck', () => {
 			.getByRole('button', { name: 'Remove account' })
 			.click();
 
+		await expect(shortcuts).toHaveCount(0);
+		await expect(addDialog.getByRole('radio', { name: 'Following', exact: true })).toBeChecked();
+		await selectColumnType(otherPage, 'timeline_search');
+		await expect(addDialog.getByLabel('Search query')).toHaveValue('keep this query');
+		await selectColumnType(otherPage, 'custom_timeline');
+		await expect(addDialog.getByLabel('REQ filters')).toHaveValue(filters);
+		await addDialog.getByRole('button', { name: 'Cancel' }).click();
 		await expect(sidebar(otherPage).getByRole('button', { name: 'Post' })).toHaveCount(0);
 		await expect(sidebar(otherPage).getByRole('button', { name: 'Log in' })).toBeEnabled();
 
@@ -611,6 +630,79 @@ test.describe('nostter deck', () => {
 		await page.reload();
 		await expectColumnOrder(columns, [...columnNames, 'example.com']);
 		await expect(columns.first().locator('iframe')).toHaveAttribute('src', 'https://example.com/');
+	});
+
+	test('adds regular presets for the active account through the column shortcuts', async ({
+		page
+	}) => {
+		await installFakeNostrRelay(page);
+		await openDeck(page);
+		const addColumn = page.getByRole('button', { name: 'Add column' }).first();
+		const dialog = page.getByRole('dialog', { name: 'Add column' });
+		const shortcuts = dialog.getByRole('group', { name: 'Your account' });
+		const following = dialog.getByRole('radio', { name: 'Following', exact: true });
+		const save = dialog.getByRole('button', { name: 'Save' });
+
+		await addColumn.click();
+		await expect(following).toBeChecked();
+		await expect(shortcuts).toHaveCount(0);
+		await expect(save).toBeDisabled();
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+		await openDeck(page, { isLoggedIn: true });
+		await page.getByRole('button', { name: 'Add column' }).first().click();
+		await expect(following).toBeChecked();
+		const myPosts = shortcuts.getByRole('radio', { name: 'My posts' });
+		await myPosts.locator('..').click();
+		await expect(following).not.toBeChecked();
+		await following.locator('..').click();
+		await expect(myPosts).not.toBeChecked();
+		await expect(dialog.getByLabel('npub or nprofile')).toBeVisible();
+		await expect(save).toBeDisabled();
+		await myPosts.locator('..').click();
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(deckColumns(page)).toHaveCount(0);
+
+		const presets = [
+			{ label: 'My following', config: { sourceKey: 'timeline_following' } },
+			{
+				label: 'My posts',
+				config: { sourceKey: 'timeline_user_posts', includeReplies: true, includeReposts: true }
+			},
+			{
+				label: 'My notifications',
+				config: { sourceKey: 'nav_notifications', includeOwnEvents: false }
+			}
+		];
+		for (const [index, { label }] of presets.entries()) {
+			await addColumn.click();
+			await expect(following).toBeChecked();
+			const shortcut = shortcuts.getByRole('radio', { name: label });
+			await shortcut.locator('..').click();
+			await expect(shortcut).toBeChecked();
+			await expect(dialog.getByRole('textbox')).toHaveCount(0);
+			await expect(dialog.getByText('Relays', { exact: true })).toHaveCount(0);
+			await expect(save).toBeEnabled();
+			await expect(deckColumns(page)).toHaveCount(index);
+			await save.click();
+			await expect(deckColumns(page)).toHaveCount(index + 1);
+		}
+
+		const pubkey = 'a'.repeat(64);
+		await expect
+			.poll(() => readStoredColumns(page))
+			.toEqual(
+				presets.map(({ config }) =>
+					expect.objectContaining({
+						...config,
+						type: 'timeline',
+						timelineKind: 'preset',
+						width: 'standard',
+						pubkey,
+						relays: { type: 'nip65', pubkey }
+					})
+				)
+			);
 	});
 
 	test('adds, edits, and restores a Following Timeline column', async ({ page }) => {

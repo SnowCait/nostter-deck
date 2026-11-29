@@ -18,6 +18,9 @@ This document defines the expected user-facing behavior for column types, additi
 - A column cannot be added if required settings are missing or invalid.
 - The standard add-column operation permits multiple columns with the same type and settings.
 - Append the new column to the selected deck and select it for display.
+- When signed in, show shortcuts for the active account above the column types in the add-column dialog. The shortcuts offer Following Timeline, My Posts (User Posts), and Notifications.
+- Selecting a shortcut replaces the current column type selection, skips the settings fields, and enables **Save**. **Save** adds the corresponding regular preset with the active account as its target and the preset's usual defaults. **Cancel** closes the dialog without adding a column.
+- Columns added through shortcuts can be edited and restored like other presets. Their target stays fixed when the active account changes.
 
 ### 2.2 Display Settings
 
