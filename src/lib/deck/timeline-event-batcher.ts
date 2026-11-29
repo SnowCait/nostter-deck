@@ -16,7 +16,6 @@ type PendingTimelineBatch = {
 	timelineKey: string;
 	events: PendingTimelineEvent[];
 	referencedEvents: Map<string, { sourceId: string; event: Nostr.Event }>;
-	unavailableReferenceEventIds: string[];
 	timeoutId: ReturnType<typeof setTimeout>;
 };
 
@@ -70,7 +69,6 @@ export function createTimelineEventBatcher({
 			timelineKey,
 			events: [{ event, phase }],
 			referencedEvents,
-			unavailableReferenceEventIds: [],
 			timeoutId: setTimeout(() => flushPendingBatch(columnId), batchDelayMs)
 		};
 		pendingBatches.set(columnId, nextBatch);
@@ -105,19 +103,7 @@ export function createTimelineEventBatcher({
 	}
 
 	function markReferencedEventUnavailable(columnId: string, referenceEventId: string) {
-		const pendingBatch = pendingBatches.get(columnId);
-		if (pendingBatch?.events.some(({ event }) => event.id === referenceEventId)) {
-			if (!pendingBatch.unavailableReferenceEventIds.includes(referenceEventId)) {
-				pendingBatch.unavailableReferenceEventIds.push(referenceEventId);
-			}
-			return;
-		}
-
 		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
-		if (!runtime.visibleEventIds.includes(referenceEventId)) {
-			return;
-		}
-
 		updateRuntime(columnId, {
 			unavailableReferenceEventIds: runtime.unavailableReferenceEventIds.includes(referenceEventId)
 				? runtime.unavailableReferenceEventIds
@@ -149,13 +135,7 @@ export function createTimelineEventBatcher({
 			loadedEventsById: {
 				...runtime.loadedEventsById,
 				...Object.fromEntries(events.map(({ event }) => [event.id, event]))
-			},
-			unavailableReferenceEventIds: [
-				...runtime.unavailableReferenceEventIds,
-				...pendingBatch.unavailableReferenceEventIds.filter(
-					(eventId) => !runtime.unavailableReferenceEventIds.includes(eventId)
-				)
-			]
+			}
 		};
 		const nextVisibleEventIds = mergeTimelineEventBatch(
 			runtimeWithEvents,

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import * as protocol from '@nostter/nostr-protocol';
 import { Contacts, Followsets, ShortTextNote } from 'nostr-tools/kinds';
 import type * as Nostr from 'nostr-typedef';
-import type { createRxBackwardReq, LazyFilter } from 'rx-nostr';
+import type { createRxBackwardReq, LazyFilter, MessagePacket } from 'rx-nostr';
 import { EMPTY, Observable, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { NostrFilter } from './filters';
@@ -13,7 +13,11 @@ import { startCustomTimelineSubscription } from './timeline';
 const { use } = vi.hoisted(() => ({ use: vi.fn() }));
 vi.mock('@nostter/nostr-protocol', { spy: true });
 vi.mock('./client', () => ({
-	getNostrClient: () => ({ use, createAllErrorObservable: () => EMPTY })
+	getNostrClient: () => ({
+		use,
+		createAllErrorObservable: () => EMPTY,
+		createAllMessageObservable: () => messages
+	})
 }));
 vi.mock('./profiles', () => ({ requestProfiles: vi.fn() }));
 
@@ -29,7 +33,10 @@ const listFilter = {
 	kinds: [ShortTextNote]
 };
 
+const messages = new Subject<MessagePacket>();
+
 type RelayRequest = {
+	subId: string;
 	strategy: string;
 	filters: LazyFilter[];
 	relays: string[] | undefined;
@@ -65,20 +72,22 @@ function addressableList(id: string, authors: string[], createdAt = 100) {
 	});
 }
 
-function start(filters: NostrFilter[]) {
+function start(filters: NostrFilter[], relays = [relay]) {
 	const onEvent = vi.fn();
 	const onLoadingChange = vi.fn();
+	const onHistoryChange = vi.fn();
 	const subscription = startCustomTimelineSubscription({
 		filters,
-		relays: { type: 'custom', urls: [relay] },
+		relays: { type: 'custom', urls: relays },
 		onEvent,
 		onLoadingChange,
+		onHistoryChange,
 		onReferencedEvent: vi.fn(),
 		onReferencedEventUnavailable: vi.fn(),
 		onError: vi.fn()
 	});
 	stops.push(subscription.stop);
-	return { ...subscription, onEvent, onLoadingChange };
+	return { ...subscription, onEvent, onLoadingChange, onHistoryChange };
 }
 
 function postRequests() {
@@ -105,6 +114,7 @@ beforeEach(async () => {
 				const emitted = request.getReqPacketObservable().subscribe(({ filters, relays }) => {
 					const sent = {
 						strategy: request.strategy,
+						subId: `${request.rxReqId}:0`,
 						filters,
 						relays: relays ?? scope?.on.relays,
 						packets,
@@ -136,7 +146,7 @@ test('applies the same initial limit to every filter and omits it from live requ
 		{ kinds: [ShortTextNote], search: 'nostter', since: 10 },
 		{ kinds: [ShortTextNote], authors: [first] }
 	]);
-	const [initial, live] = postRequests();
+	const [live, initial] = postRequests();
 	const boundary = initial.filters[0].until;
 	expect(boundary).toEqual(expect.any(Number));
 	expect(initial.filters).toEqual([
@@ -158,7 +168,7 @@ describe('timeline author sources', () => {
 		expect(source.relays).toEqual([relay, ...profileRelays]);
 
 		await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
-		const [oldInitial, oldLive] = postRequests();
+		const [oldLive, oldInitial] = postRequests();
 		expect(source.closed).toBe(false);
 		expect(oldInitial.filters).toEqual([
 			{ kinds: [ShortTextNote], authors: [first, owner], limit: 20, until: expect.any(Number) }
@@ -180,6 +190,7 @@ describe('timeline author sources', () => {
 		const fetchedPost = event('5', { kind: ShortTextNote, pubkey: second });
 		const livePost = event('6', { kind: ShortTextNote, pubkey: second });
 		answer(nextInitial, fetchedPost);
+		await Promise.resolve();
 		nextLive.packets.next({ event: livePost });
 		expect(onEvent.mock.calls).toEqual([
 			[earlierPost, { phase: 'initial' }],
@@ -222,7 +233,7 @@ describe('timeline author sources', () => {
 		const compare = vi.spyOn(protocol, 'shouldReplaceCurrentEvent');
 		start([followListFilter]);
 		await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
-		const [, live] = postRequests();
+		const [live] = postRequests();
 
 		const equivalent = followList('2', [second, first.toUpperCase(), second], 101);
 		await cache.putCachedLatestEvent(equivalent);
@@ -284,8 +295,9 @@ describe('timeline author sources', () => {
 		await cache.putCachedLatestEvent(addressableList('1', [first]));
 		const { onEvent, onLoadingChange } = start([listFilter]);
 		await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
-		const [initial, live] = postRequests();
+		const [live, initial] = postRequests();
 		answer(initial);
+		await Promise.resolve();
 		expect(onLoadingChange.mock.calls).toEqual([[true], [false]]);
 
 		requests[0].packets.error(new Error('Relay unavailable'));
@@ -304,17 +316,20 @@ describe('timeline author sources', () => {
 			listFilter,
 			{ ...listFilter, '#t': ['favorites'] }
 		]);
-		await vi.waitFor(() => expect(postRequests()).toHaveLength(6));
-		const listRequests = postRequests().filter(({ filters }) =>
-			filters[0].authors?.includes(second)
-		);
-		const otherRequests = postRequests().filter((request) => !listRequests.includes(request));
-		expect(listRequests.map(({ filters }) => filters.length)).toEqual([2, 2]);
+		await vi.waitFor(() => expect(postRequests()).toHaveLength(4));
+		const initial = postRequests().find(({ strategy }) => strategy === 'backward')!;
+		expect(initial.filters).toHaveLength(4);
+		const live = postRequests().filter(({ strategy }) => strategy === 'forward');
+		const listLive = live.find(({ filters }) => filters[0].authors?.includes(second))!;
 
 		await cache.putCachedLatestEvent(addressableList('3', [], 101));
-		await vi.waitFor(() => expect(listRequests.every(({ closed }) => closed)).toBe(true));
-		expect(postRequests()).toHaveLength(6);
-		expect(otherRequests.every(({ closed }) => !closed)).toBe(true);
+		await vi.waitFor(() => expect(postRequests()).toHaveLength(5));
+		expect(initial.closed).toBe(true);
+		expect(listLive.closed).toBe(true);
+		expect(live.filter((request) => request !== listLive).every(({ closed }) => !closed)).toBe(
+			true
+		);
+		expect(postRequests().at(-1)?.filters).toHaveLength(2);
 	});
 
 	test('ends loading when an uncached author source returns no event', async () => {
@@ -348,7 +363,8 @@ describe('timeline author sources', () => {
 				await expect(write.mock.results[0].value).resolves.toBe('inserted');
 			}
 			expect(postRequests().map(({ filters }) => filters[0].authors)).toEqual([[third], [third]]);
-			answer(postRequests()[0]);
+			answer(postRequests().find(({ strategy }) => strategy === 'backward')!);
+			await Promise.resolve();
 			expect(onLoadingChange.mock.calls).toEqual([[true], [false]]);
 		}
 	);
@@ -369,5 +385,101 @@ describe('timeline author sources', () => {
 		expect(postRequests()).toHaveLength(0);
 		expect(onEvent).not.toHaveBeenCalled();
 		expect(onLoadingChange.mock.calls).toEqual([[true]]);
+	});
+});
+
+describe('timeline history', () => {
+	function finishHistory(request: RelayRequest, ...events: Nostr.Event[]) {
+		answer(request, ...events);
+		for (const from of request.relays ?? []) {
+			messages.next({
+				type: 'EOSE',
+				from,
+				subId: request.subId,
+				message: ['EOSE', request.subId]
+			});
+		}
+	}
+
+	test('caps each combined backward page in event order and advances only to adopted events', async () => {
+		const filters = [{ kinds: [ShortTextNote] }, { kinds: [ShortTextNote], authors: [first] }];
+		const { loadOlder, onEvent, onHistoryChange } = start(filters, [
+			relay,
+			'wss://second.example/'
+		]);
+		const [live, initial] = postRequests();
+		function posts(count: number, timestamp: number, offset: number) {
+			return Array.from({ length: count }, (_, index) =>
+				event('', {
+					id: (offset + index).toString(16).padStart(64, '0'),
+					kind: ShortTextNote,
+					created_at: timestamp - Math.floor(index / 2)
+				})
+			);
+		}
+
+		const initialPosts = posts(25, 200, 1);
+		initial.packets.next({ event: initialPosts[4] });
+		const livePost = posts(1, 10, 300)[0];
+		live.packets.next({ event: livePost });
+		expect(onEvent).toHaveBeenCalledExactlyOnceWith(livePost, { phase: 'live' });
+		finishHistory(initial, ...initialPosts.toReversed());
+		await vi.waitFor(() => expect(onHistoryChange).toHaveBeenLastCalledWith('ready'));
+		expect(onEvent.mock.calls.slice(1).map(([event]) => event)).toEqual(initialPosts.slice(0, 20));
+
+		const storePage = vi.fn<(events: Nostr.Event[]) => Promise<void>>(async () => {});
+		loadOlder(100, storePage);
+		const history = postRequests().at(-1)!;
+		expect(history.filters).toEqual(
+			filters.map((filter) => ({ ...filter, until: 191, limit: 100 }))
+		);
+		const olderPosts = posts(125, 190, 100);
+		finishHistory(history, ...olderPosts.toReversed(), olderPosts[0]);
+		await vi.waitFor(() => expect(onHistoryChange).toHaveBeenLastCalledWith('ready'));
+		expect(storePage.mock.calls[0][0]).toEqual(olderPosts.slice(0, 100));
+		loadOlder(100, storePage);
+		expect(
+			postRequests()
+				.at(-1)
+				?.filters.every(({ until }) => until === 141)
+		).toBe(true);
+	});
+
+	test('uses the resolved authors and original filter bounds and cancels stale history', async () => {
+		await cache.putCachedLatestEvent(followList('1', [first]));
+		const filter = { ...followListFilter, since: 80, until: 120 };
+		const { loadOlder, onHistoryChange, stop } = start([filter]);
+		await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
+		const [live, initial] = postRequests();
+		const newest = event('3', { kind: ShortTextNote, pubkey: first, created_at: 110 });
+		answer(initial, newest);
+		await Promise.resolve();
+		expect(onHistoryChange).toHaveBeenLastCalledWith('ready');
+
+		const storePage = vi.fn(async () => {});
+		loadOlder(100, storePage);
+		const history = postRequests().at(-1)!;
+		expect(history).toMatchObject({
+			strategy: 'backward',
+			relays: [relay],
+			filters: [{ ...filter, authors: [first, owner], until: 110, limit: 100 }]
+		});
+		expect(onHistoryChange).toHaveBeenLastCalledWith('loading');
+		expect(live.closed).toBe(false);
+
+		await cache.putCachedLatestEvent(followList('2', [second], 101));
+		await vi.waitFor(() => expect(history.closed).toBe(true));
+		finishHistory(history, newest);
+		const [, , , nextInitial] = postRequests();
+		answer(nextInitial);
+		await Promise.resolve();
+		loadOlder(100, storePage);
+		const nextHistory = postRequests().at(-1)!;
+		expect(nextHistory.filters[0]).toMatchObject({ authors: [second, owner], until: 120 });
+
+		stop();
+		expect(nextHistory.closed).toBe(true);
+		finishHistory(nextHistory, newest);
+		expect(storePage).not.toHaveBeenCalled();
 	});
 });

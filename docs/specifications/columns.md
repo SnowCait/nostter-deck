@@ -213,6 +213,8 @@ Following Timeline columns and custom timelines with an event address in an auth
 
 - Timelines distinguish between loading, no results, and retrieval failure states.
 - The application controls how many events timelines request independently of column settings.
+- Timeline columns automatically show more cached posts when users scroll to the end. Once cached posts are exhausted, users can select **Load older posts** to fetch a page from the column's relays using its retrieval criteria. This action is also available when display filters hide all retrieved posts.
+- Keep existing posts and continue receiving new posts during retrieval. Disable the button while loading and hide it when no older posts remain. If retrieval fails, keep any posts retrieved from responding relays, show an error, and allow users to select the button again.
 - Save each regular column's type, order, display settings, and type-specific settings with its deck.
 - Restore saved settings when the application is opened again.
 - Retrieved events, temporary columns, and loading state are not part of a regular column's saved settings.

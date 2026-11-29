@@ -61,10 +61,15 @@ function createRuntimeStore(initial: TimelineRuntime) {
 }
 
 describe('timeline pagination', () => {
-	test('loads older events from the tail cursor and updates stored flags', async () => {
+	test('keeps new live events and checks both cache boundaries when loading older events', async () => {
 		const newest = event('1'.repeat(64), 300);
 		const middle = event('2'.repeat(64), 200);
 		const older = event('3'.repeat(64), 100);
+		const live = event('4'.repeat(64), 400);
+		const firstCheck = Promise.withResolvers<boolean>();
+		const hasNewerTimelineEvents = vi
+			.fn(async () => false)
+			.mockImplementationOnce(() => firstCheck.promise);
 		const store = createRuntimeStore({
 			...emptyTimelineRuntime('timeline'),
 			visibleEventIds: [newest.id, middle.id],
@@ -86,10 +91,22 @@ describe('timeline pagination', () => {
 			loadOlderTimelineEvents,
 			loadNewerTimelineEvents: vi.fn(async () => ({ entries: [], eventsById: {} })),
 			hasOlderTimelineEvents: vi.fn(async () => false),
-			hasNewerTimelineEvents: vi.fn(async () => false)
+			hasNewerTimelineEvents
 		});
 
-		await pagination.loadOlder('column');
+		const page = pagination.loadOlder('column');
+		await vi.waitFor(() => expect(hasNewerTimelineEvents).toHaveBeenCalledOnce());
+		store.updateRuntime('column', {
+			visibleEventIds: [live.id, newest.id, middle.id],
+			liveEventIds: [live.id],
+			loadedEventsById: { ...store.read().loadedEventsById, [live.id]: live }
+		});
+		firstCheck.resolve(true);
+		await page;
+		expect(hasNewerTimelineEvents).toHaveBeenLastCalledWith('column', 'timeline', {
+			createdAt: live.created_at,
+			eventId: live.id
+		});
 
 		expect(loadOlderTimelineEvents).toHaveBeenCalledWith(
 			'column',
@@ -98,7 +115,8 @@ describe('timeline pagination', () => {
 			100
 		);
 		expect(store.read()).toMatchObject({
-			visibleEventIds: [newest.id, middle.id, older.id],
+			visibleEventIds: [live.id, newest.id, middle.id, older.id],
+			hasNewerStored: false,
 			hasOlderStored: false,
 			isLoadingOlder: false
 		});
@@ -200,7 +218,7 @@ describe('timeline pagination', () => {
 		expect(trimVisibleEventIds(ids, 'older')).toEqual(ids.slice(0, maxVisibleTimelineEvents));
 		expect(pruneLoadedEvents(runtime)).toMatchObject({
 			liveEventIds: [retained.id],
-			unavailableReferenceEventIds: [retained.id],
+			unavailableReferenceEventIds: [retained.id, stale.id],
 			loadedEventsById: { [retained.id]: retained }
 		});
 	});

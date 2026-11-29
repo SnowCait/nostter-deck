@@ -14,6 +14,7 @@ import {
 	getTimelineRequest,
 	getTimelineSignature,
 	isFetchableTimelineColumn,
+	timelinePageSize,
 	type TimelineRuntime
 } from './timeline-runtime';
 import { createTimelineEventBatcher } from './timeline-event-batcher';
@@ -141,11 +142,35 @@ export function createTimelineController({
 		eventBatcher.stop();
 	}
 
+	function loadOlderFromRelays(columnId: string) {
+		eventBatcher.flushPendingBatch(columnId);
+		const runtime = getRuntime(columnId);
+		if (
+			!runtime ||
+			runtime.hasOlderStored ||
+			runtime.isLoadingOlder ||
+			(runtime.historyStatus !== 'ready' && runtime.historyStatus !== 'failed')
+		) {
+			return;
+		}
+
+		const { timelineKey } = runtime;
+		subscriptionManager.loadOlder(columnId, timelinePageSize, async (events, signal) => {
+			await storeTimelineEvents(columnId, timelineKey, events, signal);
+			await pagination.showOlderRelayPage(columnId, runtime, events, signal);
+		});
+	}
+
 	return {
 		get runtimes() {
 			return runtimes;
 		},
-		loadOlder: pagination.loadOlder,
+		loadOlder(columnId: string) {
+			if (getRuntime(columnId)?.historyStatus !== 'loading') {
+				return pagination.loadOlder(columnId);
+			}
+		},
+		loadOlderFromRelays,
 		loadNewer: pagination.loadNewer,
 		stop
 	};

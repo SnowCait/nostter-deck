@@ -2,12 +2,11 @@ import { emptyTimelineRuntime } from './timeline-runtime';
 import type { NostrFilter } from '$lib/nostr/filters';
 import type { RelaySelection } from '$lib/nostr/relays';
 import type { TimelineRuntime } from './timeline-runtime';
-import type { TimelineEventPhase } from '$lib/nostr/timeline';
+import type { startCustomTimelineSubscription, TimelineEventPhase } from '$lib/nostr/timeline';
 import type * as Nostr from 'nostr-typedef';
 
-type TimelineSubscription = {
+type TimelineSubscription = ReturnType<typeof startCustomTimelineSubscription> & {
 	signature: string;
-	stop: () => void;
 };
 
 export type TimelineSubscriptionTarget = {
@@ -19,16 +18,7 @@ export type TimelineSubscriptionTarget = {
 };
 
 type TimelineSubscriptionManagerOptions = {
-	startSubscription: (options: {
-		getAdditionalReferenceTags?: TimelineSubscriptionTarget['getAdditionalReferenceTags'];
-		filters: NostrFilter[];
-		relays: RelaySelection;
-		onEvent: (event: Nostr.Event, meta: { phase: TimelineEventPhase }) => void;
-		onReferencedEvent: (referenceEventId: string, event: Nostr.Event) => void;
-		onReferencedEventUnavailable: (referenceEventId: string) => void;
-		onLoadingChange: (isLoading: boolean) => void;
-		onError: (message: string) => void;
-	}) => { stop: () => void };
+	startSubscription: typeof startCustomTimelineSubscription;
 	clearTimelineColumn: (columnId: string, keepTimelineKey?: string) => Promise<void>;
 	setRuntime: (columnId: string, runtime: TimelineRuntime) => void;
 	updateRuntime: (columnId: string, patch: Partial<TimelineRuntime>) => void;
@@ -99,12 +89,13 @@ export function createTimelineSubscriptionManager({
 				onReferencedEventUnavailable: (referenceEventId) =>
 					onReferencedEventUnavailable(target.columnId, referenceEventId),
 				onLoadingChange: (isLoading) => updateRuntime(target.columnId, { isLoading }),
+				onHistoryChange: (historyStatus) => updateRuntime(target.columnId, { historyStatus }),
 				onError: (error) => updateRuntime(target.columnId, { error })
 			});
 
 			subscriptions.set(target.columnId, {
 				signature: target.signature,
-				stop: subscription.stop
+				...subscription
 			});
 		}
 	}
@@ -118,6 +109,9 @@ export function createTimelineSubscriptionManager({
 
 	return {
 		sync,
+		loadOlder(columnId: string, ...args: Parameters<TimelineSubscription['loadOlder']>) {
+			subscriptions.get(columnId)?.loadOlder(...args);
+		},
 		stop
 	};
 }

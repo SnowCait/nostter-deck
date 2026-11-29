@@ -107,6 +107,7 @@
 		) => Promise<PublishPostResult>;
 		onCustomTimelineSave: (filters: NostrFilter[], relays: RelaySelection) => void;
 		onLoadOlderTimeline: () => void;
+		onLoadOlderTimelineFromRelays: () => void;
 		onLoadNewerTimeline: () => void;
 		onOpenProfile: (profile: ProfilePointer) => void;
 		onOpenThread: (post: Post) => void;
@@ -169,6 +170,7 @@
 		onPublishChannelMessage,
 		onCustomTimelineSave,
 		onLoadOlderTimeline,
+		onLoadOlderTimelineFromRelays,
 		onLoadNewerTimeline,
 		onOpenProfile,
 		onOpenThread,
@@ -567,6 +569,7 @@
 				{canSharePost}
 				{onSharePost}
 				onLoadOlder={onLoadOlderTimeline}
+				onLoadOlderFromRelays={onLoadOlderTimelineFromRelays}
 				onLoadNewer={onLoadNewerTimeline}
 				{onOpenProfile}
 				{onOpenThread}

@@ -57,7 +57,8 @@ export async function storeTimelineEvent(
 export async function storeTimelineEvents(
 	columnId: string,
 	timelineKey: string,
-	events: Nostr.Event[]
+	events: Nostr.Event[],
+	signal?: AbortSignal
 ) {
 	if (events.length === 0) {
 		return;
@@ -67,11 +68,17 @@ export async function storeTimelineEvents(
 		'rw',
 		sessionCacheDb.table('events'),
 		cachedTimelineEvents,
-		async () => {
+		async (transaction) => {
+			if (signal?.aborted) {
+				return;
+			}
 			await storeEvents(events);
 			await cachedTimelineEvents.bulkPut(
 				events.map((event) => toCachedTimelineEvent(columnId, timelineKey, event))
 			);
+			if (signal?.aborted) {
+				transaction.abort();
+			}
 		}
 	);
 }

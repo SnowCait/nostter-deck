@@ -19,6 +19,7 @@
 	import { classifyNotification } from '$lib/features/notifications/domain/notification-actions';
 	import NotificationContext from '$lib/features/notifications/presentation/NotificationContext.svelte';
 	import TimelineEventCard from './TimelineEventCard.svelte';
+	import { Button } from '$lib/components/ui/button';
 
 	type Props = {
 		runtime: TimelineRuntime;
@@ -55,6 +56,7 @@
 		canSharePost: (post: Post) => boolean;
 		onSharePost: (post: Post) => Promise<SharePostResult> | SharePostResult;
 		onLoadOlder: () => void;
+		onLoadOlderFromRelays: () => void;
 		onLoadNewer: () => void;
 		onOpenProfile: (profile: ProfilePointer) => void;
 		onOpenThread: (post: Post) => void;
@@ -96,6 +98,7 @@
 		canSharePost,
 		onSharePost,
 		onLoadOlder,
+		onLoadOlderFromRelays,
 		onLoadNewer,
 		onOpenProfile,
 		onOpenThread,
@@ -109,6 +112,12 @@
 	);
 	const userPostsColumn = $derived(
 		column.timelineKind === 'preset' && column.sourceKey === 'timeline_user_posts' ? column : null
+	);
+	const showHistoryAction = $derived(
+		runtime.historyStatus === 'loading' ||
+			(!runtime.hasOlderStored &&
+				!runtime.isLoadingOlder &&
+				runtime.historyStatus !== 'unavailable')
 	);
 	const entries = $derived.by(() => {
 		if (userPostsColumn) {
@@ -180,7 +189,8 @@
 {#if runtime.error && (!notificationsColumn || entries.length === 0)}
 	<div
 		class={[
-			'flex h-full items-center justify-center p-6 text-center font-semibold text-rose-600 dark:text-rose-400',
+			'flex items-center justify-center p-6 text-center font-semibold text-rose-600 dark:text-rose-400',
+			!showHistoryAction && 'h-full',
 			textClass.control
 		]}
 	>
@@ -198,7 +208,8 @@
 {:else if entries.length === 0}
 	<div
 		class={[
-			'flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-slate-500 dark:text-slate-400',
+			'flex flex-col items-center justify-center gap-2 p-6 text-center text-slate-500 dark:text-slate-400',
+			!showHistoryAction && 'h-full',
 			textClass.control
 		]}
 	>
@@ -296,4 +307,25 @@
 		</TimelineEventCard>
 	{/each}
 	<div bind:this={olderSentinel} class="h-px" aria-hidden="true"></div>
+{/if}
+
+{#if showHistoryAction}
+	<div class="flex flex-col items-center gap-2 p-3">
+		{#if runtime.historyStatus === 'failed'}
+			<p role="alert" class={['text-center text-rose-600 dark:text-rose-400', textClass.control]}>
+				{m.timeline_history_error()}
+			</p>
+		{/if}
+		<Button
+			variant="outline"
+			class={['h-auto max-w-full whitespace-normal', textClass.control]}
+			disabled={runtime.historyStatus === 'loading'}
+			aria-busy={runtime.historyStatus === 'loading'}
+			onclick={onLoadOlderFromRelays}
+		>
+			{runtime.historyStatus === 'loading'
+				? m.timeline_history_loading()
+				: m.timeline_history_load()}
+		</Button>
+	</div>
 {/if}

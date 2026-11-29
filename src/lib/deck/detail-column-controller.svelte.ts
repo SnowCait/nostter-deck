@@ -41,7 +41,9 @@ type DetailColumnControllerOptions = {
 	requestProfiles: (pubkeys: string[], relays: string[]) => void;
 	focusColumn: (columnId: string, preferPost?: boolean) => void;
 	startThread?: typeof startThreadSubscription;
-	startProfileTimeline?: typeof startCustomTimelineSubscription;
+	startProfileTimeline?: (
+		options: Parameters<typeof startCustomTimelineSubscription>[0]
+	) => Stoppable;
 	resolveRelaySelection?: (selection: RelaySelection, direction?: 'write') => string[];
 	afterStateChange?: () => Promise<void>;
 };

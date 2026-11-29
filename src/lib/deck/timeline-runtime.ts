@@ -11,6 +11,7 @@ import {
 } from '$lib/features/posts/post-model';
 import { searchRelays } from '$lib/nostr/relays';
 import { getTimelineKey } from './timeline-cache';
+import type { TimelineHistoryStatus } from '$lib/nostr/timeline';
 import type { Profile } from '$lib/nostr/profiles';
 
 export type TimelineRuntime = {
@@ -23,6 +24,7 @@ export type TimelineRuntime = {
 	hasOlderStored: boolean;
 	hasNewerStored: boolean;
 	isLoadingOlder: boolean;
+	historyStatus: TimelineHistoryStatus;
 	isLoadingNewer: boolean;
 	isLoading: boolean;
 	error: string | null;
@@ -36,6 +38,7 @@ export type TimelineRequest = {
 
 export const timelinePageSize = 100;
 export const maxVisibleTimelineEvents = 200;
+export const presetTimelineInitialLimit = 20;
 
 export function emptyTimelineRuntime(timelineKey = ''): TimelineRuntime {
 	return {
@@ -47,6 +50,7 @@ export function emptyTimelineRuntime(timelineKey = ''): TimelineRuntime {
 		hasOlderStored: false,
 		hasNewerStored: false,
 		isLoadingOlder: false,
+		historyStatus: 'unavailable',
 		isLoadingNewer: false,
 		isLoading: false,
 		error: null

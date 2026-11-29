@@ -22,7 +22,7 @@ describe('timeline subscription manager', () => {
 				const subscriptionId = `subscription-${starts.length + 1}`;
 				starts.push(subscriptionId);
 				onLoadingChange(true);
-				return { stop: () => stops.push(subscriptionId) };
+				return { stop: () => stops.push(subscriptionId), loadOlder: vi.fn() };
 			},
 			clearTimelineColumn: vi.fn(async () => {}),
 			setRuntime: vi.fn(),
@@ -52,7 +52,7 @@ describe('timeline subscription manager', () => {
 			startSubscription: () => {
 				startCount += 1;
 				const subscriptionId = `subscription-${startCount}`;
-				return { stop: () => stops.push(subscriptionId) };
+				return { stop: () => stops.push(subscriptionId), loadOlder: vi.fn() };
 			},
 			clearTimelineColumn,
 			setRuntime,
@@ -87,7 +87,7 @@ describe('timeline subscription manager', () => {
 			startSubscription: () => {
 				startCount += 1;
 				const subscriptionId = `subscription-${startCount}`;
-				return { stop: () => stops.push(subscriptionId) };
+				return { stop: () => stops.push(subscriptionId), loadOlder: vi.fn() };
 			},
 			clearTimelineColumn: vi.fn(async () => {}),
 			setRuntime: vi.fn(),
