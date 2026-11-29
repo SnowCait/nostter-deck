@@ -100,10 +100,8 @@ export function startCustomTimelineSubscription({
 
 		const liveFilter = { ...filter };
 		delete liveFilter.until;
-		return {
-			...liveFilter,
-			since: subscriptionBoundary
-		} as LazyFilter;
+		liveFilter.since = subscriptionBoundary;
+		return liveFilter as LazyFilter;
 	}
 
 	function startTimelineFilters(nextFilters: NostrFilter[]) {
