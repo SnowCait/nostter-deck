@@ -6,7 +6,10 @@ import { getLatestFollowList } from './follow-list';
 import { publishFollowList } from './publish-follow-list';
 import type { PublishPostResult } from '$lib/nostr/relay/publish-event';
 
-type Account = { pubkey: string; signer: EventSigner };
+type AccountAccess = {
+	getAccountPubkey: () => string | null;
+	getSigner: () => EventSigner | null;
+};
 type LoadStatus = 'loading' | 'ready' | 'failed';
 type PublishError =
 	| { type: 'publish'; result: Extract<PublishPostResult, { ok: false }> }
@@ -26,13 +29,34 @@ function sameList(desired: FollowListUpdate, event: FollowListUpdate) {
 	);
 }
 
-/**
- * Owns one account and its signer for its entire lifetime.
- * Call dispose before changing authentication. It stops new work, but cannot cancel
- * signing or relay requests already started; await it before replacing this controller
- * for the same pubkey. A disposed controller cannot be reused.
- */
-export function createFollowListController({ pubkey, signer }: Account) {
+export function createFollowListControllers({ getAccountPubkey, getSigner }: AccountAccess) {
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- Creating a controller should not retrigger the auth effect.
+	const controllers = new Map<string, ReturnType<typeof createFollowListController>>();
+
+	return {
+		getOrCreateActiveController() {
+			const pubkey = getAccountPubkey();
+			if (!pubkey) {
+				return undefined;
+			}
+			let controller = controllers.get(pubkey);
+			if (!controller) {
+				const isActive = () => getAccountPubkey() === pubkey;
+				controller = createFollowListController(pubkey, isActive, () =>
+					isActive() ? getSigner() : null
+				);
+				controllers.set(pubkey, controller);
+			}
+			return controller;
+		}
+	};
+}
+
+function createFollowListController(
+	pubkey: string,
+	isActive: () => boolean,
+	getSigner: AccountAccess['getSigner']
+) {
 	const state = $state<State>({
 		status: 'loading',
 		event: undefined,
@@ -40,24 +64,17 @@ export function createFollowListController({ pubkey, signer }: Account) {
 		loadError: null,
 		publishError: null
 	});
-	let disposed = false;
 	let lastAttemptCreatedAt: number | undefined;
 	let loading: Promise<void> | undefined;
-	let pending = $state<Promise<void> | undefined>();
+	let isPublishing = $state(false);
 
 	async function load() {
 		try {
 			const event = await getLatestFollowList(pubkey);
-			if (disposed) {
-				return;
-			}
 			state.event = event;
 			state.desired = event;
 			state.status = 'ready';
 		} catch (error) {
-			if (disposed) {
-				return;
-			}
 			state.loadError = error;
 			state.status = 'failed';
 		} finally {
@@ -66,7 +83,7 @@ export function createFollowListController({ pubkey, signer }: Account) {
 	}
 
 	function reload(): Promise<void> {
-		if (disposed || state.status === 'ready') {
+		if (!isActive() || state.status === 'ready') {
 			return Promise.resolve();
 		}
 		if (loading) {
@@ -79,16 +96,19 @@ export function createFollowListController({ pubkey, signer }: Account) {
 	}
 
 	function startPublishing(): boolean {
-		if (disposed || pending !== undefined) {
+		if (isPublishing) {
 			return false;
 		}
-		const finished = Promise.withResolvers<void>();
-		pending = finished.promise;
+		isPublishing = true;
 		state.publishError = null;
 
 		void (async () => {
 			try {
-				while (!disposed && state.desired) {
+				while (state.desired) {
+					const signer = getSigner();
+					if (!signer) {
+						throw new Error('No signer available for the follow list account');
+					}
 					const update = $state.snapshot(state.desired);
 					let createdAt = now();
 					if (state.event) {
@@ -109,19 +129,16 @@ export function createFollowListController({ pubkey, signer }: Account) {
 					}
 				}
 			} catch (error) {
-				if (!disposed) {
-					state.publishError = { type: 'exception', error };
-				}
+				state.publishError = { type: 'exception', error };
 			} finally {
-				pending = undefined;
-				finished.resolve();
+				isPublishing = false;
 			}
 		})();
 		return true;
 	}
 
 	function changeFollow(pubkey: string, following: boolean) {
-		if (disposed || state.status !== 'ready') {
+		if (!isActive() || state.status !== 'ready') {
 			return false;
 		}
 		const update = following
@@ -138,7 +155,7 @@ export function createFollowListController({ pubkey, signer }: Account) {
 	}
 
 	function retry() {
-		if (!state.publishError) {
+		if (!isActive() || !state.publishError) {
 			return false;
 		}
 		return startPublishing();
@@ -147,19 +164,12 @@ export function createFollowListController({ pubkey, signer }: Account) {
 	loading = load();
 
 	return {
-		dispose() {
-			disposed = true;
-			return Promise.all([pending, loading]).then(() => {});
-		},
 		reload,
 		follow: (pubkey: string) => changeFollow(pubkey, true),
 		unfollow: (pubkey: string) => changeFollow(pubkey, false),
 		retry,
 		isFollowing: (pubkey: string): boolean =>
 			state.desired?.tags.some((tag) => tag[0] === 'p' && tag[1] === pubkey) ?? false,
-		get pubkey() {
-			return pubkey;
-		},
 		get status() {
 			return state.status;
 		},
@@ -170,7 +180,7 @@ export function createFollowListController({ pubkey, signer }: Account) {
 			return $state.snapshot(state.desired);
 		},
 		get isPublishing() {
-			return pending !== undefined;
+			return isPublishing;
 		},
 		get loadError() {
 			return state.loadError ?? null;

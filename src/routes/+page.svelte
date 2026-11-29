@@ -17,6 +17,7 @@
 	import { createMentionCandidateController } from '$lib/features/composer/application/mention-candidate-controller.svelte';
 	import { createEmojiReactionController } from '$lib/features/emoji-reactions/application/emoji-reaction-controller.svelte';
 	import { createPostActionController } from '$lib/features/posts/application/post-action-controller.svelte';
+	import { createFollowListControllers } from '$lib/features/follow-list/application/follow-list-controller.svelte';
 	import { createPostShareController } from '$lib/features/posts/application/post-share-controller.svelte';
 	import { createRelaySelectionController } from '$lib/deck/relay-selection-controller.svelte';
 	import { createKeyboardNavigation } from '$lib/deck/keyboard-navigation';
@@ -126,6 +127,10 @@
 		getIncludeClientTag: () => displaySettingsController.includeClientTag,
 		getLikeReaction: () => readLikeReaction(accountPubkey)
 	});
+	const followListControllers = createFollowListControllers({
+		getAccountPubkey: () => accountPubkey,
+		getSigner: getAuthSigner
+	});
 	const postShareController = createPostShareController();
 	const emojiReactionController = createEmojiReactionController({
 		getAccountPubkey: () => accountPubkey
@@ -189,6 +194,7 @@
 
 		requestProfiles([accountPubkey], defaultProfileRelays);
 		configureCachedNip65Relays(accountPubkey);
+		followListControllers.getOrCreateActiveController();
 		void refreshNip65Relays(accountPubkey).then((relayTags) => {
 			if (relayTags && getAuthState().pubkey === accountPubkey) {
 				configureDefaultRelays(relayTags);
