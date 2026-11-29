@@ -29,7 +29,7 @@ for (const rejectPublish of [false, true]) {
 
 			if (rejectPublish) {
 				await expect(profile.getByRole('alert')).toHaveText(
-					'Could not save your follow changes. You can try the action again.'
+					'Could not update your follow list. Please try again.'
 				);
 				await expect(followButton).toBeEnabled();
 			} else {
@@ -59,7 +59,7 @@ for (const rejectPublish of [false, true]) {
 				await ownProfile.click();
 				await expect(profile).toBeVisible();
 				await expect(
-					profile.getByRole('button', { name: /^(Follow|Following|Loading follow list…)$/ })
+					profile.getByRole('button', { name: /^(Follow|Following|Loading follow list\.\.\.)$/ })
 				).toHaveCount(0);
 			}
 		}
