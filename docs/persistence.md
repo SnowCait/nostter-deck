@@ -36,6 +36,9 @@ Distinguish stored data by its purpose and ownership.
 - Distinguish caches retained across application restarts from session-only caches.
 - Define cache retention and invalidation according to the data being cached.
 - Do not treat cached data as authoritative user configuration.
+- Use Dexie's `liveQuery()` when consumers need to react to changes in cached data.
+- Avoid separate notification mechanisms for cache updates that can be observed through `liveQuery()`.
+- Tie cache observation to the consumer's lifecycle.
 
 ## Compatibility and Restoration
 
