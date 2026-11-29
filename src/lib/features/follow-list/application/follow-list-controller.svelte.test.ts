@@ -147,7 +147,7 @@ describe('follow list controller', () => {
 			const published = await succeed(0);
 			expect(putCachedLatestEvent).toHaveBeenCalledExactlyOnceWith(published);
 			expect(controller.event).toEqual(published);
-			expect(controller.publishError).toBeNull();
+			expect(controller.publishError).toBe(false);
 			expect(attempts).toHaveLength(2);
 			expect(attempts[1].update.tags).toEqual([...event().tags, ['p', bob, '']]);
 			expect(attempts[1].update.created_at).toBe(101);
@@ -183,14 +183,14 @@ describe('follow list controller', () => {
 			await fail(stage);
 			expect(putCachedLatestEvent).not.toHaveBeenCalled();
 			expect(controller.isPublishing).toBe(false);
-			expect(controller.publishError).toMatchObject({ type: 'publish', result: { stage } });
+			expect(controller.publishError).toBe(true);
 			expect(controller.desired).toEqual(event());
 			expect(controller.follow(existing)).toBe(false);
-			expect(controller.publishError).toMatchObject({ type: 'publish', result: { stage } });
+			expect(controller.publishError).toBe(true);
 			expect(attempts).toHaveLength(1);
 
 			expect(controller.unfollow(existing)).toBe(true);
-			expect(controller.publishError).toBeNull();
+			expect(controller.publishError).toBe(false);
 			expect(attempts[1].update.tags).toEqual([['custom', 'keep']]);
 			expect(attempts[1].update.created_at).toBe(101);
 			await succeed(1);
@@ -208,14 +208,14 @@ describe('follow list controller', () => {
 		attempts[1].completion.reject(error);
 		await vi.mocked(publishFollowList).mock.results[1].value.catch(() => {});
 		expect(controller.isPublishing).toBe(false);
-		expect(controller.publishError).toEqual({ type: 'exception', error });
+		expect(controller.publishError).toBe(true);
 		expect(controller.event).toEqual(published);
 		expect(controller.desired).toEqual(published);
 		expect(putCachedLatestEvent).toHaveBeenCalledExactlyOnceWith(published);
 		expect(attempts).toHaveLength(2);
 
 		expect(controller.follow(carol)).toBe(true);
-		expect(controller.publishError).toBeNull();
+		expect(controller.publishError).toBe(false);
 		expect(attempts[2].update.tags).toEqual([...published.tags, ['p', carol, '']]);
 		expect(attempts[2].update.created_at).toBe(102);
 		await succeed(2);
@@ -252,7 +252,7 @@ describe('follow list controller', () => {
 		expect(attempts).toHaveLength(1);
 
 		expect(controller.follow(alice)).toBe(true);
-		expect(controller.publishError).toBeNull();
+		expect(controller.publishError).toBe(false);
 		expect(attempts[1].update).toEqual({ ...attempts[0].update, created_at: 101 });
 		await succeed(1);
 	});
@@ -263,13 +263,11 @@ describe('follow list controller', () => {
 		const { controller, attempts, succeed } = harness();
 		await controller.reload();
 		expect(controller.status).toBe('failed');
-		expect(controller.loadError).toBe(error);
 		expect(controller.follow(alice)).toBe(false);
 		expect(controller.unfollow(existing)).toBe(false);
 		expect(attempts).toHaveLength(0);
 		await controller.reload();
 		expect(controller.status).toBe('ready');
-		expect(controller.loadError).toBeNull();
 		controller.follow(alice);
 		await succeed(0);
 	});
@@ -316,21 +314,21 @@ describe('follow list controller', () => {
 			expect(controller.event).toEqual(published);
 			expect(controller.desired).toEqual(published);
 			expect(controller.isPublishing).toBe(false);
-			expect(controller.publishError).toMatchObject({ type: 'exception' });
+			expect(controller.publishError).toBe(true);
 			expect(attempts).toHaveLength(1);
 
 			const newSigner: EventSigner = { getPublicKey: vi.fn(), signEvent: vi.fn() };
 			expect(activate(owner, newSigner)).toBe(controller);
 			expect(getLatestFollowList).toHaveBeenCalledTimes(pubkey ? 2 : 1);
-			expect(controller.publishError).toMatchObject({ type: 'exception' });
+			expect(controller.publishError).toBe(true);
 			expect(attempts).toHaveLength(1);
 			expect(controller.follow(carol)).toBe(true);
-			expect(controller.publishError).toBeNull();
+			expect(controller.publishError).toBe(false);
 			expect(attempts[1].signer).toBe(newSigner);
 			expect(attempts[1].update.tags).toEqual([...published.tags, ['p', carol, '']]);
 			expect(attempts[1].update.created_at).toBe(101);
 			await succeed(1);
-			expect(controller.publishError).toBeNull();
+			expect(controller.publishError).toBe(false);
 		}
 	);
 });

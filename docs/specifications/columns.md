@@ -196,6 +196,14 @@ Following Timeline columns and custom timelines with an event address in an auth
 - Close temporary columns when switching decks.
 - Do not include temporary columns in the saved deck configuration.
 
+### 5.1 Following from a Profile
+
+- Show the follow button to the right of the avatar when signed in and viewing another user's profile. Show the active account's follow state when switching accounts.
+- Disable the follow button while loading the follow list. If loading fails, show an error and offer to reload the list.
+- Show **Follow** for an unfollowed profile and **Following** for a followed profile. Selecting **Following** unfollows the profile without confirmation.
+- Reflect each change immediately and allow further changes while publishing.
+- If publishing fails, restore the last confirmed follow state and show an error in the profile column. The next effective follow or unfollow operation starts a new publication. Provide no separate publication retry action.
+
 ## 6. Loading and Persistence
 
 - Timelines distinguish between loading, no results, and retrieval failure states.

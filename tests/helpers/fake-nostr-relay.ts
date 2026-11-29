@@ -785,6 +785,8 @@ export async function installFakeNostrRelay(
 							this.emitMessage(['EVENT', subId, contactListEvent]);
 							this.emitMessage(['EOSE', subId]);
 						}, 10);
+					} else if (filters.some((filter) => filter.kinds?.includes(contactListEvent.kind))) {
+						setTimeout(() => this.emitMessage(['EOSE', subId]), 10);
 					}
 
 					if (requestsEmptyAddressableList) {

@@ -17,7 +17,10 @@
 	import { createMentionCandidateController } from '$lib/features/composer/application/mention-candidate-controller.svelte';
 	import { createEmojiReactionController } from '$lib/features/emoji-reactions/application/emoji-reaction-controller.svelte';
 	import { createPostActionController } from '$lib/features/posts/application/post-action-controller.svelte';
-	import { createFollowListControllers } from '$lib/features/follow-list/application/follow-list-controller.svelte';
+	import {
+		createFollowListControllers,
+		type FollowListController
+	} from '$lib/features/follow-list/application/follow-list-controller.svelte';
 	import { createPostShareController } from '$lib/features/posts/application/post-share-controller.svelte';
 	import { createRelaySelectionController } from '$lib/deck/relay-selection-controller.svelte';
 	import { createKeyboardNavigation } from '$lib/deck/keyboard-navigation';
@@ -131,6 +134,7 @@
 		getAccountPubkey: () => accountPubkey,
 		getSigner: getAuthSigner
 	});
+	let activeFollowListController = $state.raw<FollowListController>();
 	const postShareController = createPostShareController();
 	const emojiReactionController = createEmojiReactionController({
 		getAccountPubkey: () => accountPubkey
@@ -188,13 +192,14 @@
 		void mentionCandidateController.setAccount(accountPubkey);
 		if (!accountPubkey) {
 			composer.close();
+			activeFollowListController = undefined;
 			clearDefaultRelays();
 			return;
 		}
 
 		requestProfiles([accountPubkey], defaultProfileRelays);
 		configureCachedNip65Relays(accountPubkey);
-		followListControllers.getOrCreateActiveController();
+		activeFollowListController = followListControllers.getOrCreateActiveController();
 		void refreshNip65Relays(accountPubkey).then((relayTags) => {
 			if (relayTags && getAuthState().pubkey === accountPubkey) {
 				configureDefaultRelays(relayTags);
@@ -333,6 +338,9 @@
 		{emojiReactionController}
 		{isDesktopSingleColumn}
 		{isLoggedIn}
+		followListController={activeFollowListController?.pubkey === accountPubkey
+			? activeFollowListController
+			: undefined}
 		{textClass}
 		avatarShape={displaySettingsController.avatarShape}
 		postActionVisibility={displaySettingsController.postActionVisibility}
