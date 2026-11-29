@@ -9,7 +9,11 @@
 	import type { FontSizeTextClasses } from '$lib/font-size';
 	import { parseNostrFilters } from '$lib/nostr/filters';
 	import UserPostsFields from '$lib/features/user-posts/presentation/UserPostsFields.svelte';
-	import type { UserPostsSettings } from '$lib/features/user-posts/domain/user-posts-actions';
+	import {
+		createUserPostsDraft,
+		resolveUserPostsSettings,
+		type UserPostsSettings
+	} from '$lib/features/user-posts/domain/user-posts-actions';
 	import { parseNotificationTarget } from '$lib/features/notifications/domain/notification-actions';
 	import { decodeChannelPointer, decodeProfilePointer } from '$lib/nostr/nip19';
 	import type { Profile } from '$lib/nostr/profiles';
@@ -20,6 +24,7 @@
 
 	type Props = {
 		isOpen: boolean;
+		activeAccountPubkey: string | null;
 		textClass: FontSizeTextClasses;
 		createColumnId: () => string;
 		accountRelayOptions: AccountRelayOption[];
@@ -31,6 +36,7 @@
 
 	let {
 		isOpen = $bindable(),
+		activeAccountPubkey,
 		textClass,
 		createColumnId,
 		accountRelayOptions,
@@ -52,7 +58,14 @@
 		website: 'globe'
 	} satisfies Record<AddColumnType, ColumnIconKey>;
 
-	let selectedColumnType = $state<AddColumnType>(defaultColumnType);
+	const accountShortcuts = [
+		{ type: 'timeline_following', label: m.column_account_following },
+		{ type: 'timeline_user_posts', label: m.column_account_posts },
+		{ type: 'nav_notifications', label: m.column_account_notifications }
+	] as const;
+	type ColumnChoice = AddColumnType | `account:${(typeof accountShortcuts)[number]['type']}`;
+
+	let selectedChoice = $state<ColumnChoice>(defaultColumnType);
 	let websiteUrl = $state('');
 	let profileTargetInput = $state('');
 	let userPostsSettings = $state<UserPostsSettings | null>(null);
@@ -61,7 +74,7 @@
 	let customTimelineFilters = $state('[{"kinds":[1],"limit":20}]');
 	let presetTimelineRelayDraft = $state<RelaySelection | null>({ type: 'default' });
 	let customTimelineRelayDraft = $state<RelaySelection | null>({ type: 'default' });
-	let presetRelayColumnType = $state<AddColumnType>(defaultColumnType);
+	let presetRelayColumnType = $state<AddColumnType | undefined>(defaultColumnType);
 	let previousPresetTargetPubkey = $state('');
 	let wasOpen = $state(false);
 
@@ -83,6 +96,12 @@
 			iconKey: columnTypeIconKeys.website
 		}
 	]);
+	const selectedShortcut = $derived(
+		accountShortcuts.find(({ type }) => selectedChoice === `account:${type}`)?.type
+	);
+	const selectedColumnType = $derived(
+		availableColumnTypes.find(({ value }) => value === selectedChoice)?.value
+	);
 	const followingTarget = $derived(decodeProfilePointer(profileTargetInput));
 	const notificationsTarget = $derived(parseNotificationTarget(profileTargetInput));
 	const presetTargetPubkey = $derived(
@@ -95,10 +114,10 @@
 	const parsedChannelTarget = $derived(decodeChannelPointer(channelTarget));
 	const parsedCustomTimelineFilters = $derived(parseNostrFilters(customTimelineFilters));
 	const parsedPresetTimelineRelays = $derived(resolvePresetTimelineRelays());
-	const canSaveColumn = $derived(createColumnConfigFromDraft(getColumnDraft('')) !== null);
+	const canSaveColumn = $derived(getColumnConfig('') !== null);
 
 	$effect(() => {
-		if (isOpen && !wasOpen) {
+		if (isOpen && (!wasOpen || (selectedShortcut && !activeAccountPubkey))) {
 			resetDraft();
 		}
 		wasOpen = isOpen;
@@ -139,24 +158,34 @@
 		previousPresetTargetPubkey = nextPubkey;
 	});
 
-	function getColumnDraft(id: string) {
-		return {
+	function getColumnConfig(id: string) {
+		const columnType = selectedShortcut ?? selectedColumnType;
+		if (!columnType || (selectedShortcut && !activeAccountPubkey)) {
+			return null;
+		}
+
+		const shortcutPubkey = selectedShortcut ? activeAccountPubkey : null;
+		return createColumnConfigFromDraft({
 			id,
-			columnType: selectedColumnType,
+			columnType,
 			websiteUrl: normalizedWebsiteUrl,
-			followingTarget,
-			notificationsTarget,
-			userPostsSettings,
+			followingTarget: shortcutPubkey ? { pubkey: shortcutPubkey, relays: [] } : followingTarget,
+			notificationsTarget: shortcutPubkey ?? notificationsTarget,
+			userPostsSettings: shortcutPubkey
+				? resolveUserPostsSettings(createUserPostsDraft(shortcutPubkey))
+				: userPostsSettings,
 			searchQuery,
 			channelTarget: parsedChannelTarget,
-			presetTimelineRelays: parsedPresetTimelineRelays,
+			presetTimelineRelays: shortcutPubkey
+				? { type: 'nip65', pubkey: shortcutPubkey }
+				: parsedPresetTimelineRelays,
 			customTimelineFilters: parsedCustomTimelineFilters,
 			customTimelineRelays: customTimelineRelayDraft
-		};
+		});
 	}
 
 	function resetDraft() {
-		selectedColumnType = defaultColumnType;
+		selectedChoice = defaultColumnType;
 		websiteUrl = '';
 		profileTargetInput = '';
 		userPostsSettings = null;
@@ -193,7 +222,7 @@
 			return;
 		}
 
-		const nextColumn = createColumnConfigFromDraft(getColumnDraft(createColumnId()));
+		const nextColumn = getColumnConfig(createColumnId());
 		if (!nextColumn) {
 			return;
 		}
@@ -202,6 +231,23 @@
 		isOpen = false;
 	}
 </script>
+
+{#snippet columnOption(value: ColumnChoice, label: string, iconKey: ColumnIconKey)}
+	<label
+		class={[
+			'flex min-h-16 min-w-0 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 transition',
+			selectedChoice === value
+				? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-950/50 dark:text-sky-300'
+				: 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800',
+			'[&:has(input:focus-visible)]:border-sky-500 [&:has(input:focus-visible)]:ring-2 [&:has(input:focus-visible)]:ring-sky-100 dark:[&:has(input:focus-visible)]:border-sky-400 dark:[&:has(input:focus-visible)]:ring-sky-950',
+			textClass.control
+		]}
+	>
+		<input class="sr-only" type="radio" name="column-type" {value} bind:group={selectedChoice} />
+		<ColumnIconGlyph {iconKey} iconClass="size-5 shrink-0" />
+		<span class="min-w-0 font-semibold wrap-break-word">{label}</span>
+	</label>
+{/snippet}
 
 <Dialog.Root bind:open={isOpen}>
 	<Dialog.Content
@@ -214,35 +260,36 @@
 			</Dialog.Title>
 		</div>
 
-		<p
-			id="column-type-label"
-			class={['mb-2 font-semibold text-slate-700 dark:text-slate-300', textClass.control]}
-		>
-			{m.column_type()}
-		</p>
-		<div class="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="column-type-label">
-			{#each availableColumnTypes as columnType (columnType.value)}
-				<label
-					class={[
-						'flex min-h-16 min-w-0 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 transition',
-						selectedColumnType === columnType.value
-							? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-950/50 dark:text-sky-300'
-							: 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800',
-						'[&:has(input:focus-visible)]:border-sky-500 [&:has(input:focus-visible)]:ring-2 [&:has(input:focus-visible)]:ring-sky-100 dark:[&:has(input:focus-visible)]:border-sky-400 dark:[&:has(input:focus-visible)]:ring-sky-950',
-						textClass.control
-					]}
+		<div role="radiogroup" aria-labelledby="column-type-label">
+			{#if activeAccountPubkey}
+				<p
+					id="column-account-shortcuts-label"
+					class={['mb-2 font-semibold text-slate-700 dark:text-slate-300', textClass.control]}
 				>
-					<input
-						class="sr-only"
-						type="radio"
-						name="column-type"
-						value={columnType.value}
-						bind:group={selectedColumnType}
-					/>
-					<ColumnIconGlyph iconKey={columnType.iconKey} iconClass="size-5 shrink-0" />
-					<span class="min-w-0 truncate font-semibold">{columnType.label}</span>
-				</label>
-			{/each}
+					{m.column_account_shortcuts()}
+				</p>
+				<div
+					class="mb-4 grid grid-cols-2 gap-2"
+					role="group"
+					aria-labelledby="column-account-shortcuts-label"
+				>
+					{#each accountShortcuts as { type, label } (type)}
+						{@render columnOption(`account:${type}`, label(), columnTypeIconKeys[type])}
+					{/each}
+				</div>
+			{/if}
+
+			<p
+				id="column-type-label"
+				class={['mb-2 font-semibold text-slate-700 dark:text-slate-300', textClass.control]}
+			>
+				{m.column_type()}
+			</p>
+			<div class="grid grid-cols-2 gap-2">
+				{#each availableColumnTypes as { value, label, iconKey } (value)}
+					{@render columnOption(value, label, iconKey)}
+				{/each}
+			</div>
 		</div>
 
 		{#if selectedColumnType === 'timeline_following' || selectedColumnType === 'nav_notifications'}

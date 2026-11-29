@@ -5,6 +5,7 @@
 	import { encodeNpub } from '$lib/nostr/nip19';
 	import { m } from '$lib/paraglide/messages.js';
 	import {
+		createUserPostsDraft,
 		parseUserPostsTarget,
 		resolveUserPostsSettings,
 		type UserPostsDraft,
@@ -22,12 +23,7 @@
 	const { id, textClass, settings, onChange, onSave }: Props = $props();
 
 	let draft = $state<UserPostsDraft>(
-		untrack(() => ({
-			target: settings ? encodeNpub(settings.pubkey) : '',
-			relays: settings?.relays ?? { type: 'nip65', pubkey: '' },
-			includeReplies: settings?.includeReplies ?? true,
-			includeReposts: settings?.includeReposts ?? true
-		}))
+		untrack(() => createUserPostsDraft(settings ? encodeNpub(settings.pubkey) : '', settings))
 	);
 	const pubkey = $derived(parseUserPostsTarget(draft.target));
 	const resolved = $derived(resolveUserPostsSettings(draft));
