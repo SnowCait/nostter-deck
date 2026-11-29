@@ -7,6 +7,27 @@ import { defaultRelays } from '$lib/nostr/relays';
 import { searchMentionCandidates } from '../domain/mention-actions';
 import { createMentionCandidateController } from './mention-candidate-controller.svelte';
 
+const { cacheSubscriptions } = vi.hoisted(() => ({
+	cacheSubscriptions: [] as { closed: boolean }[]
+}));
+
+vi.mock('dexie', async (importOriginal) => {
+	const dexie = await importOriginal<typeof import('dexie')>();
+	return {
+		...dexie,
+		liveQuery: (...args: Parameters<typeof dexie.liveQuery>) => {
+			const observable = dexie.liveQuery(...args);
+			const subscribe = observable.subscribe.bind(observable);
+			observable.subscribe = ((...subscribeArgs: Parameters<typeof subscribe>) => {
+				const subscription = subscribe(...subscribeArgs);
+				cacheSubscriptions.push(subscription);
+				return subscription;
+			}) as typeof observable.subscribe;
+			return observable;
+		}
+	};
+});
+
 const accountA = 'a'.repeat(64);
 const accountB = 'b'.repeat(64);
 const followedA = 'c'.repeat(64);
@@ -29,6 +50,7 @@ function event(id: string, patch: Partial<Nostr.Event> = {}): Nostr.Event {
 let controller: ReturnType<typeof createMentionCandidateController>;
 
 beforeEach(async () => {
+	cacheSubscriptions.length = 0;
 	await cache.resetPersistentLatestEventCacheForTests();
 });
 
@@ -119,21 +141,27 @@ describe('mention candidate controller', () => {
 		expect(requestProfileMetadata).toHaveBeenCalledExactlyOnceWith([followedB], expect.any(Array));
 	});
 
-	test('uses the initial relay result when the cache is unavailable', async () => {
-		const error = Object.assign(new Error('Cache closed'), { name: 'DatabaseClosedError' });
-		vi.spyOn(cache, 'getCachedLatestEvent').mockRejectedValue(error);
-		vi.spyOn(cache, 'putCachedLatestEvent').mockRejectedValue(error);
-		controller = createMentionCandidateController({
-			getProfiles: () => [],
-			requestProfileMetadata: vi.fn(),
-			getAccountReadRelays: async () => [],
-			loadFollowList: async () => event('1'.repeat(64), { tags: [['p', followedA]] })
-		});
-		await controller.setAccount(accountA);
-		await vi.waitFor(() =>
-			expect(controller.candidates.map(({ pubkey }) => pubkey)).toEqual([followedA])
-		);
-	});
+	test.each(['read', 'write'] as const)(
+		'uses the initial relay result when cache %s fails',
+		async (operation) => {
+			const error = Object.assign(new Error('Cache unavailable'), { name: 'DatabaseClosedError' });
+			if (operation === 'read') {
+				vi.spyOn(cache, 'getCachedLatestEvent').mockRejectedValue(error);
+			} else {
+				vi.spyOn(cache, 'putCachedLatestEvent').mockRejectedValue(error);
+			}
+			controller = createMentionCandidateController({
+				getProfiles: () => [],
+				requestProfileMetadata: vi.fn(),
+				getAccountReadRelays: async () => [],
+				loadFollowList: async () => event('1'.repeat(64), { tags: [['p', followedA]] })
+			});
+			await controller.setAccount(accountA);
+			await vi.waitFor(() =>
+				expect(controller.candidates.map(({ pubkey }) => pubkey)).toEqual([followedA])
+			);
+		}
+	);
 
 	test('ignores the old account after switching and unsubscribes on logout and stop', async () => {
 		const { promise, resolve } = Promise.withResolvers<Nostr.Event>();
@@ -151,7 +179,12 @@ describe('mention candidate controller', () => {
 		});
 		await controller.setAccount(accountA);
 		await vi.waitFor(() => expect(read).toHaveBeenCalledWith([accountA, Contacts, '']));
+		expect(cacheSubscriptions).toHaveLength(1);
+		expect(cacheSubscriptions[0].closed).toBe(false);
 		await controller.setAccount(accountB);
+		expect(cacheSubscriptions[0].closed).toBe(true);
+		expect(cacheSubscriptions).toHaveLength(2);
+		expect(cacheSubscriptions[1].closed).toBe(false);
 		resolve(event('1'.repeat(64), { tags: [['p', followedA]] }));
 		await cache.putCachedLatestEvent(event('2'.repeat(64), { tags: [['p', uncachedPubkey]] }));
 		await cache.putCachedLatestEvent(
@@ -170,20 +203,16 @@ describe('mention candidate controller', () => {
 		expect(read.mock.calls.filter(([key]) => key[0] === accountA)).toHaveLength(1);
 
 		await controller.setAccount(null);
+		expect(cacheSubscriptions[1].closed).toBe(true);
 		expect(controller.candidates).toEqual([]);
 		await controller.setAccount(accountB);
 		await vi.waitFor(() =>
 			expect(controller.candidates.map(({ pubkey }) => pubkey)).toEqual([followedB])
 		);
+		expect(cacheSubscriptions).toHaveLength(3);
+		expect(cacheSubscriptions[2].closed).toBe(false);
 		controller.stop();
-		await cache.putCachedLatestEvent(
-			event('4'.repeat(64), {
-				pubkey: accountB,
-				created_at: 101,
-				tags: [['p', uncachedPubkey]]
-			})
-		);
+		expect(cacheSubscriptions[2].closed).toBe(true);
 		expect(controller.candidates).toEqual([]);
-		expect(requestProfileMetadata).toHaveBeenCalledTimes(2);
 	});
 });
