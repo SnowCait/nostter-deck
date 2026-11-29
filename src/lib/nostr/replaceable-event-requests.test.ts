@@ -13,7 +13,7 @@ import {
 } from 'rx-nostr';
 import { finalize, Subject, throwError } from 'rxjs';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { requestLatestFollowPubkeys } from '$lib/features/composer/application/mention-candidate-controller.svelte';
+import { requestLatestFollowList } from '$lib/features/composer/application/mention-candidate-controller.svelte';
 import { loadUserEmojiReactionCandidates } from './emoji-reactions';
 import { getNostrClient } from './client';
 import { getLatestFollowList } from '../features/follow-list/application/follow-list';
@@ -189,7 +189,7 @@ describe('replaceable event requests', () => {
 
 	test.each(orders)('selects the follow list winner in arrival order %j', async (...order) => {
 		const { packets, emit, over } = prepareRequest();
-		const result = requestLatestFollowPubkeys(pubkey, relays, new AbortController().signal);
+		const result = requestLatestFollowList(pubkey, relays, new AbortController().signal);
 		const winner = event({ kind: Contacts, tags: [['p', otherPubkey]] });
 		const versions = [
 			{ ...winner, id: '0'.repeat(64), created_at: 100, tags: [] },
@@ -206,7 +206,7 @@ describe('replaceable event requests', () => {
 			{ ...winner, tags: [] }
 		]);
 		packets.complete();
-		await expect(result).resolves.toEqual([otherPubkey]);
+		await expect(result).resolves.toEqual(winner);
 		expect(emit).toHaveBeenCalledExactlyOnceWith(
 			{ kinds: [Contacts], authors: [pubkey], limit: 1 },
 			{ relays }
@@ -219,8 +219,7 @@ describe('replaceable event requests', () => {
 	test('returns empty results when requests complete without events', async () => {
 		for (const load of [
 			() => refreshNip65Relays(pubkey),
-			() => loadUserEmojiReactionCandidates(pubkey, relays),
-			() => requestLatestFollowPubkeys(pubkey, relays, new AbortController().signal)
+			() => loadUserEmojiReactionCandidates(pubkey, relays)
 		]) {
 			const { packets } = prepareRequest();
 			const result = load();
@@ -228,6 +227,11 @@ describe('replaceable event requests', () => {
 			await expect(result).resolves.toEqual([]);
 			expect(packets.observed).toBe(false);
 		}
+		const followRequest = prepareRequest();
+		const followResult = requestLatestFollowList(pubkey, relays, new AbortController().signal);
+		followRequest.packets.complete();
+		await expect(followResult).resolves.toBeUndefined();
+		expect(followRequest.packets.observed).toBe(false);
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
@@ -251,14 +255,15 @@ describe('replaceable event requests', () => {
 			})
 		});
 		const follows = prepareRequest();
-		const followResult = requestLatestFollowPubkeys(pubkey, relays, new AbortController().signal);
-		follows.packets.next({ event: event({ kind: Contacts, tags: [['p', otherPubkey]] }) });
+		const followResult = requestLatestFollowList(pubkey, relays, new AbortController().signal);
+		const followEvent = event({ kind: Contacts, tags: [['p', otherPubkey]] });
+		follows.packets.next({ event: followEvent });
 		await vi.advanceTimersByTimeAsync(5_000);
 
 		await expect(nip65Result).resolves.toBeNull();
 		expect(getCachedNip65RelayTags(pubkey)).toEqual(cachedEvent.tags);
 		await expect(emojiResult).resolves.toEqual([]);
-		await expect(followResult).resolves.toEqual([otherPubkey]);
+		await expect(followResult).resolves.toEqual(followEvent);
 		for (const request of [nip65, emoji, follows]) {
 			expect(request.packets.observed).toBe(false);
 		}

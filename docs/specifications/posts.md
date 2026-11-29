@@ -56,3 +56,8 @@ Display elapsed time using the following units.
 - Use **Absolute** when no valid saved preference exists.
 - Apply changes immediately without requiring an application reload.
 - Do not provide a separate time zone setting.
+
+## 2. Mention Suggestions
+
+- Update the active account's mention suggestions and follow-based ranking as soon as a published follow or unfollow is saved locally.
+- Keep an unfollowed user in suggestions without follow priority if their profile is cached. Remove the user from suggestions if their profile is unavailable.

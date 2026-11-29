@@ -1,26 +1,37 @@
 import { shouldReplaceCurrentEvent } from '@nostter/nostr-protocol';
+import { liveQuery } from 'dexie';
 import { Contacts } from 'nostr-tools/kinds';
 import { createRxBackwardReq, type LazyFilter } from 'rx-nostr';
 import type * as Nostr from 'nostr-typedef';
-import type { Unsubscribable } from 'rxjs';
+import {
+	catchError,
+	combineLatest,
+	EMPTY,
+	from,
+	startWith,
+	Subscription,
+	switchMap,
+	type Unsubscribable
+} from 'rxjs';
 import { getNostrClient } from '$lib/nostr/client';
+import { getCachedLatestEvent, putCachedLatestEvent } from '$lib/nostr/latest-event-cache';
 import { getNip65ReadRelaysForPubkey } from '$lib/nostr/nip65';
 import { normalizePubkey } from '$lib/nostr/pubkeys';
 import { defaultRelays, profileRelays } from '$lib/nostr/relays';
 import { listCachedProfiles, requestProfiles, type ProfileCacheEntry } from '$lib/nostr/profiles';
 import { createMentionCandidates } from '../domain/mention-actions';
 
-type FollowPubkeyLoader = (
+type FollowListLoader = (
 	pubkey: string,
 	relays: string[],
 	signal: AbortSignal
-) => Promise<string[]>;
+) => Promise<Nostr.Event | undefined>;
 
 type MentionCandidateControllerOptions = {
 	getProfiles?: () => ProfileCacheEntry[];
 	requestProfileMetadata?: (pubkeys: string[], relays: string[]) => void;
 	getAccountReadRelays?: (pubkey: string) => Promise<string[]>;
-	loadFollowPubkeys?: FollowPubkeyLoader;
+	loadFollowList?: FollowListLoader;
 	profileRelayUrls?: string[];
 };
 
@@ -30,7 +41,7 @@ function uniqueRelays(relays: string[]) {
 	return [...new Set(relays)];
 }
 
-export function extractFollowPubkeys(tags: Nostr.Event['tags']) {
+function extractFollowPubkeys(tags: Nostr.Event['tags']) {
 	const pubkeys: string[] = [];
 	for (const tag of tags) {
 		const pubkey = tag[0] === 'p' ? normalizePubkey(tag[1]) : null;
@@ -41,26 +52,14 @@ export function extractFollowPubkeys(tags: Nostr.Event['tags']) {
 	return pubkeys;
 }
 
-export function selectLatestFollowList(events: Nostr.Event[]) {
-	return events.reduce<Nostr.Event | undefined>((latest, event) => {
-		if (event.kind !== Contacts) {
-			return latest;
-		}
-		if (shouldReplaceCurrentEvent(event, latest)) {
-			return event;
-		}
-		return latest;
-	}, undefined);
-}
-
-export function requestLatestFollowPubkeys(
+export function requestLatestFollowList(
 	pubkey: string,
 	relays: string[],
 	signal: AbortSignal
-): Promise<string[]> {
+): Promise<Nostr.Event | undefined> {
 	return new Promise((resolve) => {
 		const request = createRxBackwardReq();
-		const events: Nostr.Event[] = [];
+		let latest: Nostr.Event | undefined;
 		let subscription: Unsubscribable | null = null;
 		let timeoutId: ReturnType<typeof setTimeout> | null = null;
 		let finished = false;
@@ -74,8 +73,7 @@ export function requestLatestFollowPubkeys(
 			}
 			signal.removeEventListener('abort', finish);
 			subscription?.unsubscribe();
-			const latest = selectLatestFollowList(events);
-			resolve(latest ? extractFollowPubkeys(latest.tags) : []);
+			resolve(latest);
 		};
 
 		if (signal.aborted) {
@@ -87,8 +85,12 @@ export function requestLatestFollowPubkeys(
 			.use(request)
 			.subscribe({
 				next: ({ event }) => {
-					if (event.pubkey.toLowerCase() === pubkey) {
-						events.push(event);
+					if (
+						event.kind === Contacts &&
+						event.pubkey.toLowerCase() === pubkey &&
+						shouldReplaceCurrentEvent(event, latest)
+					) {
+						latest = event;
 					}
 				},
 				error: finish,
@@ -104,13 +106,12 @@ export function createMentionCandidateController({
 	getProfiles = listCachedProfiles,
 	requestProfileMetadata = requestProfiles,
 	getAccountReadRelays = getNip65ReadRelaysForPubkey,
-	loadFollowPubkeys = requestLatestFollowPubkeys,
+	loadFollowList = requestLatestFollowList,
 	profileRelayUrls = [...profileRelays]
 }: MentionCandidateControllerOptions = {}) {
 	let activePubkey = $state<string | null>(null);
 	let followedPubkeys = $state<string[]>([]);
-	let generation = 0;
-	let abortController: AbortController | null = null;
+	let accountSubscription: Subscription | undefined;
 
 	async function setAccount(pubkey: string | null) {
 		const normalizedPubkey = normalizePubkey(pubkey);
@@ -118,10 +119,8 @@ export function createMentionCandidateController({
 			return;
 		}
 
-		generation += 1;
-		const currentGeneration = generation;
-		abortController?.abort();
-		abortController = null;
+		accountSubscription?.unsubscribe();
+		accountSubscription = undefined;
 		activePubkey = normalizedPubkey;
 		followedPubkeys = [];
 		if (!normalizedPubkey) {
@@ -129,31 +128,50 @@ export function createMentionCandidateController({
 		}
 
 		const controller = new AbortController();
-		abortController = controller;
-		try {
-			const accountReadRelays = await getAccountReadRelays(normalizedPubkey);
-			if (controller.signal.aborted || generation !== currentGeneration) {
-				return;
-			}
-			const relays = uniqueRelays([
-				...(accountReadRelays.length > 0 ? accountReadRelays : [...defaultRelays]),
-				...profileRelayUrls
-			]);
-			const nextFollowedPubkeys = await loadFollowPubkeys(
-				normalizedPubkey,
-				relays,
-				controller.signal
-			);
-			if (controller.signal.aborted || generation !== currentGeneration) {
-				return;
-			}
-			followedPubkeys = nextFollowedPubkeys;
-			requestProfileMetadata(nextFollowedPubkeys, relays);
-		} catch {
-			if (generation === currentGeneration) {
-				followedPubkeys = [];
-			}
+		const subscription = new Subscription(() => controller.abort());
+		accountSubscription = subscription;
+		const accountReadRelays = await getAccountReadRelays(normalizedPubkey).catch(() => []);
+		if (subscription.closed) {
+			return;
 		}
+		const relays = uniqueRelays([
+			...(accountReadRelays.length > 0 ? accountReadRelays : [...defaultRelays]),
+			...profileRelayUrls
+		]);
+		let appliedEvent: Nostr.Event | undefined;
+
+		function applyEvent(event: Nostr.Event) {
+			if (!shouldReplaceCurrentEvent(event, appliedEvent)) {
+				return;
+			}
+			appliedEvent = event;
+			const pubkeys = extractFollowPubkeys(event.tags);
+			followedPubkeys = pubkeys;
+			requestProfileMetadata(pubkeys, relays);
+		}
+
+		const cachedEvents = from(
+			liveQuery(() => getCachedLatestEvent([normalizedPubkey, Contacts, '']).catch(() => null))
+		);
+		const relayResult = from(loadFollowList(normalizedPubkey, relays, controller.signal)).pipe(
+			switchMap(async (event) => ({
+				event,
+				stored: event && (await putCachedLatestEvent(event).catch(() => undefined))
+			})),
+			catchError(() => EMPTY),
+			startWith(undefined)
+		);
+		subscription.add(
+			combineLatest([cachedEvents, relayResult]).subscribe(([cached, network]) => {
+				if (cached) {
+					applyEvent(cached);
+				}
+				// Let cache observation deliver successful writes and any newer event already stored.
+				if (network?.event && (cached === null || !network.stored)) {
+					applyEvent(network.event);
+				}
+			})
+		);
 	}
 
 	function stop() {
