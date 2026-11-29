@@ -112,13 +112,10 @@
 	const followingTargetPubkey = $derived(decodeProfilePointer(profileTargetInput)?.pubkey ?? null);
 	const notificationsTarget = $derived(parseNotificationTarget(profileTargetInput));
 	const presetTargetPubkey = $derived.by(() => {
-		if (isShortcut) {
-			return null;
-		}
-		if (selectedColumnType === 'nav_notifications') {
+		if (selectedChoice === 'nav_notifications') {
 			return notificationsTarget;
 		}
-		return selectedColumnType === 'timeline_following' ? followingTargetPubkey : null;
+		return selectedChoice === 'timeline_following' ? followingTargetPubkey : null;
 	});
 	const parsedChannelTarget = $derived(decodeChannelPointer(channelTarget));
 	const parsedCustomTimelineFilters = $derived(parseNostrFilters(customTimelineFilters));
@@ -137,7 +134,7 @@
 	$effect(() => {
 		if (presetRelayColumnChoice !== selectedChoice) {
 			presetRelayColumnChoice = selectedChoice;
-			if (isShortcut || selectedColumnType !== 'timeline_user_posts') {
+			if (selectedChoice !== 'timeline_user_posts') {
 				userPostsSettings = null;
 			}
 			presetTimelineRelayDraft = { type: 'default' };
@@ -147,7 +144,7 @@
 
 	$effect(() => {
 		if (!presetTargetPubkey) {
-			if (isShortcut || selectedColumnType !== 'nav_notifications') {
+			if (selectedChoice !== 'nav_notifications') {
 				previousPresetTargetPubkey = '';
 			}
 			return;
@@ -155,7 +152,7 @@
 
 		const nextPubkey = presetTargetPubkey;
 		const shouldTrackPresetTarget =
-			(selectedColumnType === 'nav_notifications'
+			(selectedChoice === 'nav_notifications'
 				? !previousPresetTargetPubkey && presetTimelineRelayDraft?.type === 'default'
 				: !presetTimelineRelayDraft || presetTimelineRelayDraft.type === 'default') ||
 			(presetTimelineRelayDraft?.type === 'nip65' &&
@@ -241,14 +238,11 @@
 			return presetTimelineRelayDraft;
 		}
 
-		if (selectedColumnType === 'timeline_following' && presetTargetPubkey) {
+		if (selectedChoice === 'timeline_following' && presetTargetPubkey) {
 			return { type: 'nip65' as const, pubkey: presetTargetPubkey };
 		}
 
-		if (
-			selectedColumnType === 'timeline_channel' &&
-			(parsedChannelTarget?.relays.length ?? 0) > 0
-		) {
+		if (selectedChoice === 'timeline_channel' && (parsedChannelTarget?.relays.length ?? 0) > 0) {
 			return null;
 		}
 
@@ -256,10 +250,6 @@
 	}
 
 	function save() {
-		if (!canSaveColumn) {
-			return;
-		}
-
 		const nextColumn = getColumnConfig(createColumnId());
 		if (!nextColumn) {
 			return;
@@ -330,7 +320,7 @@
 			</div>
 		</div>
 
-		{#if !isShortcut && (selectedColumnType === 'timeline_following' || selectedColumnType === 'nav_notifications')}
+		{#if selectedChoice === 'timeline_following' || selectedChoice === 'nav_notifications'}
 			<label
 				class={[
 					'mt-4 mb-2 block font-semibold text-slate-700 dark:text-slate-300',
@@ -338,9 +328,7 @@
 				]}
 				for="preset-profile-target"
 			>
-				{selectedColumnType === 'nav_notifications'
-					? m.notifications_target()
-					: m.following_target()}
+				{selectedChoice === 'nav_notifications' ? m.notifications_target() : m.following_target()}
 			</label>
 			<input
 				id="preset-profile-target"
@@ -361,7 +349,7 @@
 					{profileRelays}
 				/>
 			</div>
-		{:else if !isShortcut && selectedColumnType === 'timeline_user_posts'}
+		{:else if selectedChoice === 'timeline_user_posts'}
 			<div class="mt-4">
 				<UserPostsFields
 					id="add-user-posts"
@@ -369,7 +357,7 @@
 					onChange={(settings) => (userPostsSettings = settings)}
 				/>
 			</div>
-		{:else if !isShortcut && selectedColumnType === 'timeline_search'}
+		{:else if selectedChoice === 'timeline_search'}
 			<label
 				class={[
 					'mt-4 mb-2 block font-semibold text-slate-700 dark:text-slate-300',
@@ -387,7 +375,7 @@
 				]}
 				bind:value={searchQuery}
 			/>
-		{:else if !isShortcut && selectedColumnType === 'timeline_channel'}
+		{:else if selectedChoice === 'timeline_channel'}
 			<label
 				class={[
 					'mt-4 mb-2 block font-semibold text-slate-700 dark:text-slate-300',
@@ -417,7 +405,7 @@
 					{profileRelays}
 				/>
 			</div>
-		{:else if !isShortcut && selectedColumnType === 'custom_timeline'}
+		{:else if selectedChoice === 'custom_timeline'}
 			<div class="mt-4 mb-2 flex items-center justify-between gap-2">
 				<label
 					class={['block font-semibold text-slate-700 dark:text-slate-300', textClass.control]}
@@ -446,7 +434,7 @@
 					{profileRelays}
 				/>
 			</div>
-		{:else if !isShortcut && selectedColumnType === 'website'}
+		{:else if selectedChoice === 'website'}
 			<label
 				class={[
 					'mt-4 mb-2 block font-semibold text-slate-700 dark:text-slate-300',
