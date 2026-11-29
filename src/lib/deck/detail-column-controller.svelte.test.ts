@@ -46,7 +46,7 @@ function createHarness(
 			id: 'source',
 			type: 'timeline',
 			timelineKind: 'custom',
-			filters: [{ kinds: [ShortTextNote], limit: 20 }],
+			filters: [{ kinds: [ShortTextNote] }],
 			relays: { type: 'custom', urls: ['wss://source.example/'] },
 			width: 'standard'
 		}

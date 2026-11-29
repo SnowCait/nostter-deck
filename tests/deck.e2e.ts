@@ -941,10 +941,10 @@ test.describe('nostter deck', () => {
 		const filtersInput = page.getByLabel('REQ filters');
 		const customRelaysInput = page.getByLabel('Custom relays');
 		await expect(filtersInput).toBeVisible();
-		await expect(filtersInput).toHaveValue('[{"kinds":[1],"limit":20}]');
+		await expect(filtersInput).toHaveValue('[{"kinds":[1]}]');
 		await expect(page.getByText(/kind:pubkey:identifier/)).toHaveCount(0);
 		await page.getByRole('button', { name: /kind:pubkey:identifier/ }).click();
-		await expect(page.getByText(/kind:pubkey:identifier/)).toBeVisible();
+		await expect(page.getByText(/The app manages limit/)).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(page.getByText(/kind:pubkey:identifier/)).toHaveCount(0);
 		await expect(page.getByRole('radio', { name: 'Default', exact: true })).toBeChecked();
@@ -957,7 +957,7 @@ test.describe('nostter deck', () => {
 		await expect(customRelaysInput).toHaveValue('');
 		await expect(saveButton).toBeEnabled();
 
-		await filtersInput.fill('[{"kinds":[1],"limit":20}]');
+		await filtersInput.fill('[{"kinds":[1],"limit":5}]');
 		await expect(saveButton).toBeEnabled();
 
 		await customRelaysInput.fill('https://relay.example.com');
@@ -1157,11 +1157,8 @@ test.describe('nostter deck', () => {
 
 		await columnOptionsButton(customColumn).click();
 
-		const savedFilters = [
-			{ kinds: [ShortTextNote], limit: 2 },
-			{ kinds: [Repost], limit: 2 },
-			{ kinds: [Reaction], limit: 2 }
-		];
+		const savedFilters = [{ kinds: [ShortTextNote] }, { kinds: [Repost] }, { kinds: [Reaction] }];
+		const filterDraft = savedFilters.map((filter, index) => ({ ...filter, limit: index + 1 }));
 		const initialRelaySelection = {
 			type: 'custom',
 			urls: ['wss://relay.damus.io/', 'wss://relay.example.com/']
@@ -1174,7 +1171,7 @@ test.describe('nostter deck', () => {
 		const editedCustomRelaysInput = customColumn.getByLabel('Custom relays');
 		const filterSaveButton = customColumn.getByRole('button', { name: 'Save' });
 		await expect(editedFiltersInput).toHaveValue(
-			JSON.stringify([{ kinds: [ShortTextNote], limit: 20 }], null, 2)
+			JSON.stringify([{ kinds: [ShortTextNote] }], null, 2)
 		);
 		await customColumn.getByRole('button', { name: /kind:pubkey:identifier/ }).click();
 		await expect(page.getByText(/kind:pubkey:identifier/)).toBeVisible();
@@ -1197,7 +1194,7 @@ test.describe('nostter deck', () => {
 		await expect(customColumn.getByText('Hello from a custom Nostr timeline')).toBeVisible();
 		await expectStoredCustomTimelineColumn(
 			page,
-			[{ kinds: [ShortTextNote], limit: 20 }],
+			[{ kinds: [ShortTextNote] }],
 			initialRelaySelection
 		);
 
@@ -1211,28 +1208,28 @@ test.describe('nostter deck', () => {
 		await expect(customColumn.getByText('Hello from a custom Nostr timeline')).toBeVisible();
 		await expectStoredCustomTimelineColumn(
 			page,
-			[{ kinds: [ShortTextNote], limit: 20 }],
+			[{ kinds: [ShortTextNote] }],
 			initialRelaySelection
 		);
 
-		await editedFiltersInput.fill(JSON.stringify(savedFilters, null, 2));
+		await editedFiltersInput.fill(JSON.stringify(filterDraft, null, 2));
 		await editedCustomRelaysInput.fill('https://relay.example.net');
 		await expect(filterSaveButton).toBeDisabled();
 		await expect(customColumn.getByText('Hello from a custom Nostr timeline')).toBeVisible();
 		await expectStoredCustomTimelineColumn(
 			page,
-			[{ kinds: [ShortTextNote], limit: 20 }],
+			[{ kinds: [ShortTextNote] }],
 			initialRelaySelection
 		);
 
-		await editedFiltersInput.fill(JSON.stringify(savedFilters, null, 2));
+		await editedFiltersInput.fill(JSON.stringify(filterDraft, null, 2));
 		await customColumn.getByLabel('wss://relay.damus.io/').setChecked(false);
 		await customColumn.getByLabel('wss://nos.lol/').setChecked(true);
 		await editedCustomRelaysInput.fill('wss://relay.example.net');
 		await expect(filterSaveButton).toBeEnabled();
 		await expectStoredCustomTimelineColumn(
 			page,
-			[{ kinds: [ShortTextNote], limit: 20 }],
+			[{ kinds: [ShortTextNote] }],
 			initialRelaySelection
 		);
 
@@ -2414,7 +2411,7 @@ test.describe('nostter deck', () => {
 		const columns = deckColumns(page);
 
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'bulk', limit: 250 }]
+			filters: [{ kinds: [ShortTextNote], search: 'bulk' }]
 		});
 
 		const customColumn = columns.first();

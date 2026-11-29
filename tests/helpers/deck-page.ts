@@ -366,7 +366,7 @@ export async function expectStoredWebsiteColumn(page: Page, url: string) {
 
 export async function expectStoredCustomTimelineColumn(
 	page: Page,
-	filters: unknown = [{ kinds: [ShortTextNote], limit: 20 }],
+	filters: unknown = [{ kinds: [ShortTextNote] }],
 	relays: unknown = defaultRelaySelection
 ) {
 	await expect

@@ -50,21 +50,21 @@ export function parseAuthorAddress(value: unknown): AuthorAddress | null {
 	};
 }
 
-function normalizeNostrFilter(filter: Record<string, unknown>): NostrFilter | null {
+function normalizeNostrFilter(input: Record<string, unknown>): NostrFilter | null {
+	const filter = { ...input };
+	delete filter.limit;
 	if (!('authors' in filter)) {
-		return { ...filter };
+		return filter;
 	}
 
 	const authors = filter.authors;
 	if (isAuthorsArray(authors)) {
-		return {
-			...filter,
-			authors: authors.flatMap((author) => normalizePubkey(author) ?? [])
-		};
+		filter.authors = authors.flatMap((author) => normalizePubkey(author) ?? []);
+		return filter;
 	}
 
 	if (parseAuthorAddress(authors)) {
-		return { ...filter };
+		return filter;
 	}
 
 	return null;

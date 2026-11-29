@@ -8,7 +8,7 @@ function target(columnId: string, signature = `${columnId}-signature`): Timeline
 	return {
 		columnId,
 		signature,
-		filters: [{ kinds: [1], limit: 20 }],
+		filters: [{ kinds: [1] }],
 		relays: { type: 'default' }
 	};
 }

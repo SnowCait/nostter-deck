@@ -143,7 +143,7 @@
 	"channel_post_text": "チャンネルメッセージ",
 	"channel_compose_placeholder": "メッセージ",
 	"custom_timeline_filters": "REQ フィルター",
-	"custom_timeline_filters_help": "Nostr の REQ フィルター配列を入力します。authors は通常 pubkey 配列ですが、このアプリでは kind:pubkey:identifier 形式の文字列も指定できます。",
+	"custom_timeline_filters_help": "Nostr の REQ フィルター配列を入力します。authors は通常 pubkey 配列ですが、このアプリでは kind:pubkey:identifier 形式の文字列も指定できます。limit はアプリが管理します。",
 	"custom_timeline_relays": "リレー",
 	"custom_timeline_relay_mode_default": "デフォルト",
 	"custom_timeline_relay_mode_account": "アカウント",

@@ -128,7 +128,7 @@ export function createDetailColumnController({
 		setProfilePostRuntime(pubkey, { ...currentRuntime, isLoading: true, error: null });
 
 		profilePostSubscription = startProfileTimeline({
-			filters: [{ kinds: [ShortTextNote, Repost], authors: [pubkey], limit: 20 }],
+			filters: [{ kinds: [ShortTextNote, Repost], authors: [pubkey] }],
 			relays: { type: 'custom', urls: relays },
 			onEvent: (event) => {
 				if (profilePostRequestId !== requestId) {
