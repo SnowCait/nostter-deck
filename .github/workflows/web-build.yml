@@ -1,0 +1,54 @@
+name: Web build
+
+on:
+  workflow_call:
+    inputs:
+      commit-sha:
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.commit-sha }}
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24.x'
+          cache: npm
+      - uses: actions/configure-pages@v6.0.0
+      - run: npm ci
+      - run: npm run paraglide:compile
+      - run: npm run check
+      - run: npm run lint
+      - run: npm run build
+      - run: |
+          echo "# Bundle Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Client" >> $GITHUB_STEP_SUMMARY
+          sed -n "2,10p" .svelte-kit/output/client/stats.md >> $GITHUB_STEP_SUMMARY
+          echo "## Server" >> $GITHUB_STEP_SUMMARY
+          sed -n "2,10p" .svelte-kit/output/server/stats.md >> $GITHUB_STEP_SUMMARY
+
+          echo "<details>" >> $GITHUB_STEP_SUMMARY
+          echo "<summary>Client Details</summary>" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          cat .svelte-kit/output/client/stats.md >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "</details>" >> $GITHUB_STEP_SUMMARY
+
+          echo "<details>" >> $GITHUB_STEP_SUMMARY
+          echo "<summary>Server Details</summary>" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          cat .svelte-kit/output/server/stats.md >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "</details>" >> $GITHUB_STEP_SUMMARY
+      - run: touch build/.nojekyll
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: build

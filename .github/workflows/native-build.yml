@@ -2,6 +2,11 @@ name: Native build
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      commit-sha:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -39,6 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ inputs.commit-sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:

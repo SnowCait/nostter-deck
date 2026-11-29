@@ -8,11 +8,7 @@ workflows:
         - 'actions/setup-node@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/deploy.yml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/configure-pages@v6.0.0'
         - 'actions/deploy-pages@v5.0.1'
-        - 'actions/setup-node@v7.1.0'
-        - 'actions/upload-pages-artifact@v5.0.0'
     '.github/workflows/native-build.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.1.0'
@@ -26,6 +22,11 @@ workflows:
         - 'willabides/release-train@v3.9.0'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/web-build.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/configure-pages@v6.0.0'
+        - 'actions/setup-node@v7.1.0'
+        - 'actions/upload-pages-artifact@v5.0.0'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
