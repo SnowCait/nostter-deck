@@ -48,7 +48,6 @@ jobs:
           cat .svelte-kit/output/server/stats.md >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "</details>" >> $GITHUB_STEP_SUMMARY
-      - run: touch build/.nojekyll
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: build
