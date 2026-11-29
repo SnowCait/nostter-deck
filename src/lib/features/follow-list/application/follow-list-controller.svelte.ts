@@ -4,7 +4,6 @@ import { now, type EventSigner } from 'rx-nostr';
 import { addFollow, removeFollow, type FollowListUpdate } from '../domain/follow-actions';
 import { getLatestFollowList } from './follow-list';
 import { publishFollowList } from './publish-follow-list';
-import type { PublishPostResult } from '$lib/nostr/relay/publish-event';
 
 type AccountAccess = {
 	getAccountPubkey: () => string | null;
@@ -13,16 +12,11 @@ type AccountAccess = {
 export type FollowListController = ReturnType<typeof createFollowListController>;
 
 type LoadStatus = 'loading' | 'ready' | 'failed';
-type PublishError =
-	| { type: 'publish'; result: Extract<PublishPostResult, { ok: false }> }
-	| { type: 'exception'; error: unknown };
-
 type State = {
 	status: LoadStatus;
 	event: Nostr.Event<typeof Contacts> | undefined;
 	desired: FollowListUpdate | undefined;
-	loadError: unknown;
-	publishError: PublishError | null;
+	publishError: boolean;
 };
 
 function sameList(desired: FollowListUpdate, event: FollowListUpdate) {
@@ -63,8 +57,7 @@ function createFollowListController(
 		status: 'loading',
 		event: undefined,
 		desired: undefined,
-		loadError: null,
-		publishError: null
+		publishError: false
 	});
 	let lastAttemptCreatedAt: number | undefined;
 	let loading: Promise<void> | undefined;
@@ -76,8 +69,7 @@ function createFollowListController(
 			state.event = event;
 			state.desired = event;
 			state.status = 'ready';
-		} catch (error) {
-			state.loadError = error;
+		} catch {
 			state.status = 'failed';
 		} finally {
 			loading = undefined;
@@ -92,7 +84,6 @@ function createFollowListController(
 			return loading;
 		}
 		state.status = 'loading';
-		state.loadError = null;
 		loading = load();
 		return loading;
 	}
@@ -102,7 +93,7 @@ function createFollowListController(
 			return;
 		}
 		isPublishing = true;
-		state.publishError = null;
+		state.publishError = false;
 
 		try {
 			while (state.desired) {
@@ -122,7 +113,7 @@ function createFollowListController(
 				const result = await publishFollowList(update, pubkey, signer, createdAt);
 				if (!result.ok) {
 					state.desired = state.event;
-					state.publishError = { type: 'publish', result };
+					state.publishError = true;
 					return;
 				}
 				state.event = result.event as Nostr.Event<typeof Contacts>;
@@ -130,9 +121,9 @@ function createFollowListController(
 					return;
 				}
 			}
-		} catch (error) {
+		} catch {
 			state.desired = state.event;
-			state.publishError = { type: 'exception', error };
+			state.publishError = true;
 		} finally {
 			isPublishing = false;
 		}
@@ -173,9 +164,6 @@ function createFollowListController(
 		},
 		get isPublishing() {
 			return isPublishing;
-		},
-		get loadError() {
-			return state.loadError ?? null;
 		},
 		get publishError() {
 			return state.publishError;

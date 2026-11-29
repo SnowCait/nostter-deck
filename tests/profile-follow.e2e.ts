@@ -17,17 +17,6 @@ for (const rejectPublish of [false, true]) {
 			const profile = page.getByTestId('profile-column');
 			const followButton = profile.getByRole('button', { name: 'Follow', exact: true });
 
-			if (!rejectPublish) {
-				const ownProfile = timeline
-					.getByRole('button', { name: "Open Alice Relay's profile" })
-					.first();
-				await ownProfile.click();
-				await expect(profile).toBeVisible();
-				await expect(
-					profile.getByRole('button', { name: /^(Follow|Following|Loading follow list…)$/ })
-				).toHaveCount(0);
-			}
-
 			await timeline
 				.getByText('Long post starts here.', { exact: false })
 				.first()
@@ -64,6 +53,14 @@ for (const rejectPublish of [false, true]) {
 						}, Contacts)
 					)
 					.toEqual([JSON.stringify([['p', 'e'.repeat(64), '']]), JSON.stringify([])]);
+				const ownProfile = timeline
+					.getByRole('button', { name: "Open Alice Relay's profile" })
+					.first();
+				await ownProfile.click();
+				await expect(profile).toBeVisible();
+				await expect(
+					profile.getByRole('button', { name: /^(Follow|Following|Loading follow list…)$/ })
+				).toHaveCount(0);
 			}
 		}
 	);

@@ -22,13 +22,23 @@
 		<p role="alert" class={['text-rose-600 dark:text-rose-400', textClass.control]}>
 			{m.profile_follow_load_error()}
 		</p>
-		<Button variant="outline" class={textClass.control} onclick={() => void controller.reload()}>
+		<Button
+			variant="outline"
+			class={[
+				'h-auto min-h-9 max-w-full py-2 text-center break-words whitespace-normal',
+				textClass.control
+			]}
+			onclick={() => void controller.reload()}
+		>
 			{m.profile_follow_reload()}
 		</Button>
 	{:else}
 		<Button
 			variant={isFollowing ? 'outline' : 'default'}
-			class={textClass.control}
+			class={[
+				'h-auto min-h-9 max-w-full py-2 text-center break-words whitespace-normal',
+				textClass.control
+			]}
 			disabled={controller.status === 'loading'}
 			title={isFollowing ? m.profile_unfollow() : undefined}
 			onclick={() => (isFollowing ? controller.unfollow(pubkey) : controller.follow(pubkey))}
