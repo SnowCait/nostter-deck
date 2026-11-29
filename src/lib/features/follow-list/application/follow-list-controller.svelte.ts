@@ -4,23 +4,19 @@ import { now, type EventSigner } from 'rx-nostr';
 import { addFollow, removeFollow, type FollowListUpdate } from '../domain/follow-actions';
 import { getLatestFollowList } from './follow-list';
 import { publishFollowList } from './publish-follow-list';
-import type { PublishPostResult } from '$lib/nostr/relay/publish-event';
 
 type AccountAccess = {
 	getAccountPubkey: () => string | null;
 	getSigner: () => EventSigner | null;
 };
-type LoadStatus = 'loading' | 'ready' | 'failed';
-type PublishError =
-	| { type: 'publish'; result: Extract<PublishPostResult, { ok: false }> }
-	| { type: 'exception'; error: unknown };
+export type FollowListController = ReturnType<typeof createFollowListController>;
 
+type LoadStatus = 'loading' | 'ready' | 'failed';
 type State = {
 	status: LoadStatus;
 	event: Nostr.Event<typeof Contacts> | undefined;
 	desired: FollowListUpdate | undefined;
-	loadError: unknown;
-	publishError: PublishError | null;
+	publishError: boolean;
 };
 
 function sameList(desired: FollowListUpdate, event: FollowListUpdate) {
@@ -31,7 +27,7 @@ function sameList(desired: FollowListUpdate, event: FollowListUpdate) {
 
 export function createFollowListControllers({ getAccountPubkey, getSigner }: AccountAccess) {
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- Creating a controller should not retrigger the auth effect.
-	const controllers = new Map<string, ReturnType<typeof createFollowListController>>();
+	const controllers = new Map<string, FollowListController>();
 
 	return {
 		getOrCreateActiveController() {
@@ -61,8 +57,7 @@ function createFollowListController(
 		status: 'loading',
 		event: undefined,
 		desired: undefined,
-		loadError: null,
-		publishError: null
+		publishError: false
 	});
 	let lastAttemptCreatedAt: number | undefined;
 	let loading: Promise<void> | undefined;
@@ -74,8 +69,7 @@ function createFollowListController(
 			state.event = event;
 			state.desired = event;
 			state.status = 'ready';
-		} catch (error) {
-			state.loadError = error;
+		} catch {
 			state.status = 'failed';
 		} finally {
 			loading = undefined;
@@ -90,7 +84,6 @@ function createFollowListController(
 			return loading;
 		}
 		state.status = 'loading';
-		state.loadError = null;
 		loading = load();
 		return loading;
 	}
@@ -100,13 +93,13 @@ function createFollowListController(
 			return;
 		}
 		isPublishing = true;
-		state.publishError = null;
+		state.publishError = false;
 
 		try {
 			while (state.desired) {
 				const signer = getSigner();
 				if (!signer) {
-					throw new Error('No signer available for the follow list account');
+					break;
 				}
 				const update = $state.snapshot(state.desired);
 				let createdAt = now();
@@ -119,21 +112,20 @@ function createFollowListController(
 				lastAttemptCreatedAt = createdAt;
 				const result = await publishFollowList(update, pubkey, signer, createdAt);
 				if (!result.ok) {
-					state.desired = state.event;
-					state.publishError = { type: 'publish', result };
-					return;
+					break;
 				}
 				state.event = result.event as Nostr.Event<typeof Contacts>;
 				if (sameList(state.desired, state.event)) {
 					return;
 				}
 			}
-		} catch (error) {
-			state.desired = state.event;
-			state.publishError = { type: 'exception', error };
+		} catch {
+			// Restore the confirmed list after a failed publication.
 		} finally {
 			isPublishing = false;
 		}
+		state.desired = state.event;
+		state.publishError = true;
 	}
 
 	function changeFollow(pubkey: string, following: boolean) {
@@ -154,6 +146,7 @@ function createFollowListController(
 	loading = load();
 
 	return {
+		pubkey,
 		reload,
 		follow: (pubkey: string) => changeFollow(pubkey, true),
 		unfollow: (pubkey: string) => changeFollow(pubkey, false),
@@ -170,9 +163,6 @@ function createFollowListController(
 		},
 		get isPublishing() {
 			return isPublishing;
-		},
-		get loadError() {
-			return state.loadError ?? null;
 		},
 		get publishError() {
 			return state.publishError;

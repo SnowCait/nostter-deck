@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { FollowListController } from '$lib/features/follow-list/application/follow-list-controller.svelte';
 	import { ExternalLink, UserRound, X } from '@lucide/svelte';
 	import { npubEncode } from 'nostr-tools/nip19';
 	import { m } from '$lib/paraglide/messages.js';
@@ -16,6 +17,7 @@
 	import type { Locale } from '$lib/paraglide/runtime.js';
 	import CustomEmojiText from '$lib/components/CustomEmojiText.svelte';
 	import ProfileAvatar from '$lib/components/ProfileAvatar.svelte';
+	import ProfileFollowAction from '$lib/features/follow-list/presentation/ProfileFollowAction.svelte';
 	import PostCard from '$lib/features/posts/presentation/PostCard.svelte';
 
 	type Props = {
@@ -26,6 +28,7 @@
 		isLoading: boolean;
 		error: string | null;
 		isLoggedIn: boolean;
+		followListController: FollowListController | undefined;
 		textClass: FontSizeTextClasses;
 		avatarShape: AvatarShape;
 		postActionVisibility: PostActionVisibility;
@@ -68,6 +71,7 @@
 		isLoading,
 		error,
 		isLoggedIn,
+		followListController,
 		textClass,
 		avatarShape,
 		postActionVisibility,
@@ -154,14 +158,19 @@
 			<img class="h-28 w-full object-cover" src={profile.banner} alt="" decoding="async" />
 		{/if}
 		<div class="p-4">
-			<ProfileAvatar
-				shape={avatarShape}
-				sizeClass="size-20"
-				imageUrl={profile?.picture}
-				fallbackText={displayName.slice(0, 1)}
-				fallbackClass="bg-sky-500 text-2xl font-bold text-white"
-				testId="profile-column-avatar"
-			/>
+			<div class="flex items-center gap-4">
+				<ProfileAvatar
+					shape={avatarShape}
+					sizeClass="size-20"
+					imageUrl={profile?.picture}
+					fallbackText={displayName.slice(0, 1)}
+					fallbackClass="bg-sky-500 text-2xl font-bold text-white"
+					testId="profile-column-avatar"
+				/>
+				{#if followListController && followListController.pubkey !== pubkey}
+					<ProfileFollowAction controller={followListController} {pubkey} {textClass} />
+				{/if}
+			</div>
 
 			<h3 class={['mt-3 font-bold break-words', textClass.heading]}>
 				<CustomEmojiText text={displayName} customEmojis={profile?.customEmojis ?? []} />
