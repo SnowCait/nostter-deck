@@ -307,17 +307,29 @@ describe('timeline author sources', () => {
 		expect(postRequests()).toHaveLength(0);
 	});
 
-	test.each(['DatabaseClosedError', 'AbortError'])(
-		'uses the relay event and finishes loading when cache reads fail with %s',
-		async (name) => {
-			const error = new Error('Read failed');
-			error.name = name;
-			vi.spyOn(cache, 'getCachedLatestEvent').mockRejectedValue(error);
-			vi.spyOn(cache, 'putCachedLatestEvent').mockRejectedValue(new Error('Write failed'));
+	test.each(['DatabaseClosedError', 'AbortError', 'write failure'])(
+		'uses the relay event and finishes loading after cache %s',
+		async (failure) => {
+			const read = vi.spyOn(cache, 'getCachedLatestEvent');
+			const write = vi.spyOn(cache, 'putCachedLatestEvent');
+			if (failure === 'write failure') {
+				write.mockRejectedValue(new Error('Write failed'));
+			} else {
+				const error = new Error('Read failed');
+				error.name = failure;
+				read.mockRejectedValue(error);
+			}
 			const { onLoadingChange } = start([listFilter]);
+			await vi.waitFor(() => expect(read).toHaveBeenCalled());
+			if (failure === 'write failure') {
+				await expect(read.mock.results[0].value).resolves.toBeUndefined();
+			}
 			answer(requests[0], addressableList('3', [third]));
 
 			await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
+			if (failure !== 'write failure') {
+				await expect(write.mock.results[0].value).resolves.toBe('inserted');
+			}
 			expect(postRequests().map(({ filters }) => filters[0].authors)).toEqual([[third], [third]]);
 			answer(postRequests()[0]);
 			expect(onLoadingChange.mock.calls).toEqual([[true], [false]]);
@@ -326,13 +338,17 @@ describe('timeline author sources', () => {
 
 	test('ignores pending cache and relay results after stopping', async () => {
 		const pendingRead = Promise.withResolvers<Nostr.Event<typeof Contacts>>();
-		vi.spyOn(cache, 'getCachedLatestEvent').mockReturnValueOnce(pendingRead.promise);
+		const read = vi.spyOn(cache, 'getCachedLatestEvent').mockReturnValueOnce(pendingRead.promise);
+		const write = vi.spyOn(cache, 'putCachedLatestEvent');
 		const { stop, onEvent, onLoadingChange } = start([followListFilter]);
+		await vi.waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith([owner, Contacts, '']));
 		answer(requests[0], followList('2', [second], 101));
+		await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+		await write.mock.results[0].value;
 		stop();
 		pendingRead.resolve(followList('1', [first]) as Nostr.Event<typeof Contacts>);
 		await pendingRead.promise;
-		await Promise.resolve();
+		await new Promise<void>((resolve) => setImmediate(resolve));
 		expect(postRequests()).toHaveLength(0);
 		expect(onEvent).not.toHaveBeenCalled();
 		expect(onLoadingChange.mock.calls).toEqual([[true]]);
