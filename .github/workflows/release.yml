@@ -127,3 +127,15 @@ jobs:
       - name: Output release commit
         id: release-commit
         run: echo "commit-sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: update-version
+    uses: ./.github/workflows/ci.yml
+    with:
+      commit-sha: ${{ needs.update-version.outputs.commit-sha }}
+
+  verify-lockfile:
+    needs: update-version
+    uses: ./.github/workflows/verify-lockfile.yml
+    with:
+      commit-sha: ${{ needs.update-version.outputs.commit-sha }}
