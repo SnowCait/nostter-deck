@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import * as protocol from '@nostter/nostr-protocol';
 import { Contacts, Followsets, ShortTextNote } from 'nostr-tools/kinds';
 import type * as Nostr from 'nostr-typedef';
 import type { createRxBackwardReq, LazyFilter } from 'rx-nostr';
@@ -10,6 +11,7 @@ import { profileRelays } from './relays';
 import { startCustomTimelineSubscription } from './timeline';
 
 const { use } = vi.hoisted(() => ({ use: vi.fn() }));
+vi.mock('@nostter/nostr-protocol', { spy: true });
 vi.mock('./client', () => ({
 	getNostrClient: () => ({ use, createAllErrorObservable: () => EMPTY })
 }));
@@ -198,16 +200,23 @@ describe('timeline author sources', () => {
 	});
 
 	test('keeps the subscription when a newer cached event has the same authors', async () => {
-		await cache.putCachedLatestEvent(followList('1', [first, second]));
-		const read = vi.spyOn(cache, 'getCachedLatestEvent');
+		const cached = followList('1', [first, second]);
+		await cache.putCachedLatestEvent(cached);
+		const compare = vi.spyOn(protocol, 'shouldReplaceCurrentEvent');
 		start([followListFilter]);
 		await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
 		const [, live] = postRequests();
 
 		const equivalent = followList('2', [second, first.toUpperCase(), second], 101);
 		await cache.putCachedLatestEvent(equivalent);
-		await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-		await expect(read.mock.results[1].value).resolves.toEqual(equivalent);
+		// Both the cache write and the timeline compare the new event with the previous event.
+		await vi.waitFor(() =>
+			expect(
+				compare.mock.calls.filter(
+					([next, previous]) => next.id === equivalent.id && previous?.id === cached.id
+				)
+			).toHaveLength(2)
+		);
 		expect(postRequests()).toHaveLength(2);
 		expect(live.closed).toBe(false);
 	});
@@ -298,15 +307,22 @@ describe('timeline author sources', () => {
 		expect(postRequests()).toHaveLength(0);
 	});
 
-	test('uses the relay event even when cache reads and writes fail', async () => {
-		vi.spyOn(cache, 'getCachedLatestEvent').mockRejectedValue(new Error('Read failed'));
-		vi.spyOn(cache, 'putCachedLatestEvent').mockRejectedValue(new Error('Write failed'));
-		start([listFilter]);
-		answer(requests[0], addressableList('3', [third]));
+	test.each(['DatabaseClosedError', 'AbortError'])(
+		'uses the relay event and finishes loading when cache reads fail with %s',
+		async (name) => {
+			const error = new Error('Read failed');
+			error.name = name;
+			vi.spyOn(cache, 'getCachedLatestEvent').mockRejectedValue(error);
+			vi.spyOn(cache, 'putCachedLatestEvent').mockRejectedValue(new Error('Write failed'));
+			const { onLoadingChange } = start([listFilter]);
+			answer(requests[0], addressableList('3', [third]));
 
-		await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
-		expect(postRequests().map(({ filters }) => filters[0].authors)).toEqual([[third], [third]]);
-	});
+			await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
+			expect(postRequests().map(({ filters }) => filters[0].authors)).toEqual([[third], [third]]);
+			answer(postRequests()[0]);
+			expect(onLoadingChange.mock.calls).toEqual([[true], [false]]);
+		}
+	);
 
 	test('ignores pending cache and relay results after stopping', async () => {
 		const pendingRead = Promise.withResolvers<Nostr.Event<typeof Contacts>>();

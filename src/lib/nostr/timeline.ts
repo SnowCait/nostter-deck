@@ -18,7 +18,6 @@ import {
 	filter,
 	finalize,
 	from,
-	of,
 	reduce,
 	startWith,
 	Subscription,
@@ -197,9 +196,7 @@ export function startCustomTimelineSubscription({
 			previousGroup?.unsubscribe();
 		}
 
-		const cachedEvents = from(liveQuery(() => getCachedLatestEvent(key))).pipe(
-			catchError(() => of(null))
-		);
+		const cachedEvents = from(liveQuery(() => getCachedLatestEvent(key).catch(() => null)));
 		const relayResult = rxNostr.use(addressReq).pipe(
 			filter(({ event }) => matchesLatestEventKey(event, key)),
 			catchError(() => EMPTY),
