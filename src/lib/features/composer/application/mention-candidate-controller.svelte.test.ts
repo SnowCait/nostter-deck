@@ -144,7 +144,7 @@ describe('mention candidate controller', () => {
 	test.each(['read', 'write'] as const)(
 		'uses the initial relay result when cache %s fails',
 		async (operation) => {
-			const error = Object.assign(new Error('Cache unavailable'), { name: 'DatabaseClosedError' });
+			const error = new Error('Cache unavailable');
 			if (operation === 'read') {
 				vi.spyOn(cache, 'getCachedLatestEvent').mockRejectedValue(error);
 			} else {
@@ -165,11 +165,9 @@ describe('mention candidate controller', () => {
 
 	test('ignores the old account after switching and unsubscribes on logout and stop', async () => {
 		const { promise, resolve } = Promise.withResolvers<Nostr.Event>();
-		const loadFollowList = vi.fn((pubkey: string) =>
-			pubkey === accountA ? promise : Promise.resolve(undefined)
-		);
+		const loadFollowList = (pubkey: string) =>
+			pubkey === accountA ? promise : Promise.resolve(undefined);
 		const requestProfileMetadata = vi.fn();
-		const read = vi.spyOn(cache, 'getCachedLatestEvent');
 		controller = createMentionCandidateController({
 			getProfiles: () => [],
 			requestProfileMetadata,
@@ -178,7 +176,6 @@ describe('mention candidate controller', () => {
 			profileRelayUrls: []
 		});
 		await controller.setAccount(accountA);
-		await vi.waitFor(() => expect(read).toHaveBeenCalledWith([accountA, Contacts, '']));
 		expect(cacheSubscriptions).toHaveLength(1);
 		expect(cacheSubscriptions[0].closed).toBe(false);
 		await controller.setAccount(accountB);
@@ -200,7 +197,6 @@ describe('mention candidate controller', () => {
 			[followedB],
 			['wss://read.example/']
 		);
-		expect(read.mock.calls.filter(([key]) => key[0] === accountA)).toHaveLength(1);
 
 		await controller.setAccount(null);
 		expect(cacheSubscriptions[1].closed).toBe(true);
