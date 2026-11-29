@@ -1,4 +1,5 @@
 import { shouldReplaceCurrentEvent } from '@nostter/nostr-protocol';
+import { liveQuery } from 'dexie';
 import { Contacts, isAddressableKind, Reaction, Repost } from 'nostr-tools/kinds';
 import {
 	createRxBackwardReq,
@@ -10,7 +11,20 @@ import {
 	type LazyFilter
 } from 'rx-nostr';
 import type * as Nostr from 'nostr-typedef';
-import { catchError, EMPTY, filter, finalize, reduce, Subscription, take } from 'rxjs';
+import {
+	catchError,
+	combineLatest,
+	EMPTY,
+	filter,
+	finalize,
+	from,
+	of,
+	reduce,
+	startWith,
+	Subscription,
+	switchMap,
+	take
+} from 'rxjs';
 import type { NostrFilter } from '$lib/nostr/filters';
 import type { RelaySelection } from '$lib/nostr/relays';
 import { expandAddressAuthors, getFilterAuthorAddress, type AuthorAddress } from './filters';
@@ -149,7 +163,7 @@ export function startCustomTimelineSubscription({
 		const key: LatestEventKey = [address.pubkey, address.kind, address.identifier];
 		const addressReq = createRxBackwardReq();
 		const addressRelayUrls = address.kind === Contacts ? profileRelayUrls : relayUrls;
-		const finishResolution = trackInitialWork();
+		const resolution = new Subscription(trackInitialWork());
 		let appliedEvent: Nostr.Event | undefined;
 		let appliedAuthors: string[] = [];
 		let activeGroup: Subscription | undefined;
@@ -183,48 +197,37 @@ export function startCustomTimelineSubscription({
 			previousGroup?.unsubscribe();
 		}
 
-		function readCachedEvent() {
-			return getCachedLatestEvent(key).catch(() => undefined);
-		}
-
-		const cachedEvent = readCachedEvent().then((event) => {
-			if (event) {
-				applyEvent(event);
-				finishResolution();
-			}
-			return event;
-		});
+		const cachedEvents = from(liveQuery(() => getCachedLatestEvent(key))).pipe(
+			catchError(() => of(null))
+		);
+		const relayResult = rxNostr.use(addressReq).pipe(
+			filter(({ event }) => matchesLatestEventKey(event, key)),
+			catchError(() => EMPTY),
+			reduce(
+				(latest: Nostr.Event | undefined, { event }) =>
+					shouldReplaceCurrentEvent(event, latest) ? event : latest,
+				undefined
+			),
+			switchMap(async (event) => ({
+				event,
+				stored: event && (await putCachedLatestEvent(event).catch(() => undefined))
+			})),
+			startWith(undefined)
+		);
 
 		subscriptions.add(
-			rxNostr
-				.use(addressReq)
-				.pipe(
-					filter(({ event }) => matchesLatestEventKey(event, key)),
-					catchError(() => EMPTY),
-					reduce(
-						(latest: Nostr.Event | undefined, { event }) =>
-							shouldReplaceCurrentEvent(event, latest) ? event : latest,
-						undefined
-					)
-				)
-				.subscribe(async (networkEvent) => {
-					const cached = await cachedEvent;
-					if (subscriptions.closed) {
-						return;
-					}
-
-					if (networkEvent) {
-						await putCachedLatestEvent(networkEvent).catch(() => undefined);
-						// A concurrent writer may have saved a newer event during the relay request.
-						const current = await readCachedEvent();
-						applyEvent(
-							current && shouldReplaceCurrentEvent(current, networkEvent) ? current : networkEvent
-						);
-					}
-					if (!cached) {
-						finishResolution();
-					}
-				})
+			combineLatest([cachedEvents, relayResult]).subscribe(([cached, network]) => {
+				if (cached) {
+					applyEvent(cached);
+				}
+				// Observe successful writes through the cache, which may already hold a newer event.
+				if (network?.event && (cached === null || !network.stored)) {
+					applyEvent(network.event);
+				}
+				if (appliedEvent || (network && !network.event)) {
+					resolution.unsubscribe();
+				}
+			})
 		);
 
 		addressReq.emit(getAddressFilter(address) as LazyFilter, { relays: addressRelayUrls });

@@ -37,7 +37,7 @@ type RelayRequest = {
 };
 
 const requests: RelayRequest[] = [];
-let stop: (() => void) | undefined;
+const stops: (() => void)[] = [];
 
 function event(id: string, patch: Partial<Nostr.Event>): Nostr.Event {
 	return {
@@ -76,7 +76,7 @@ function start(filters: NostrFilter[]) {
 		onReferencedEventUnavailable: vi.fn(),
 		onError: vi.fn()
 	});
-	stop = subscription.stop;
+	stops.push(subscription.stop);
 	return { ...subscription, onEvent, onLoadingChange };
 }
 
@@ -123,8 +123,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	stop?.();
-	stop = undefined;
+	for (const stop of stops.splice(0)) {
+		stop();
+	}
 	vi.restoreAllMocks();
 	await cache.deletePersistentLatestEventCacheForTests();
 });
@@ -196,27 +197,44 @@ describe('timeline author sources', () => {
 		await expect(cache.getCachedLatestEvent([...listKey])).resolves.toEqual(matching);
 	});
 
-	test.each([
-		['older', followList('0', [third], 99), false],
-		['duplicate', followList('1', [first, second]), false],
-		['equivalent', followList('2', [second, first.toUpperCase(), second], 101), true]
-	] as const)(
-		'keeps the subscription when the relay returns an %s event',
-		async (_, network, newer) => {
-			const cached = followList('1', [first, second]);
-			await cache.putCachedLatestEvent(cached);
-			const read = vi.spyOn(cache, 'getCachedLatestEvent');
-			start([followListFilter]);
-			await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
-			const [, live] = postRequests();
+	test('keeps the subscription when a newer cached event has the same authors', async () => {
+		await cache.putCachedLatestEvent(followList('1', [first, second]));
+		const read = vi.spyOn(cache, 'getCachedLatestEvent');
+		start([followListFilter]);
+		await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
+		const [, live] = postRequests();
 
-			answer(requests[0], network);
-			await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-			await expect(read.mock.results[1].value).resolves.toEqual(newer ? network : cached);
-			expect(postRequests()).toHaveLength(2);
-			expect(live.closed).toBe(false);
-		}
-	);
+		const equivalent = followList('2', [second, first.toUpperCase(), second], 101);
+		await cache.putCachedLatestEvent(equivalent);
+		await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+		await expect(read.mock.results[1].value).resolves.toEqual(equivalent);
+		expect(postRequests()).toHaveLength(2);
+		expect(live.closed).toBe(false);
+	});
+
+	test('updates timelines sharing a cached source and stops watching when a timeline ends', async () => {
+		await cache.putCachedLatestEvent(followList('1', [first]));
+		const read = vi.spyOn(cache, 'getCachedLatestEvent');
+		const firstTimeline = start([followListFilter]);
+		start([followListFilter]);
+		await vi.waitFor(() => expect(postRequests()).toHaveLength(4));
+		const originalRequests = postRequests();
+
+		await cache.putCachedLatestEvent(followList('2', [second], 101));
+		await vi.waitFor(() => expect(postRequests()).toHaveLength(8));
+		expect(originalRequests.every(({ closed }) => closed)).toBe(true);
+		expect(
+			postRequests()
+				.slice(4)
+				.map(({ filters }) => filters[0].authors)
+		).toEqual(Array.from({ length: 4 }, () => [second, owner]));
+
+		firstTimeline.stop();
+		read.mockClear();
+		await cache.putCachedLatestEvent(followList('3', [third], 102));
+		await vi.waitFor(() => expect(postRequests()).toHaveLength(10));
+		expect(read).toHaveBeenCalledExactlyOnceWith([owner, Contacts, '']);
+	});
 
 	test('uses the event saved by a concurrent writer when it supersedes the relay result', async () => {
 		await cache.putCachedLatestEvent(followList('1', [first]));
@@ -266,9 +284,8 @@ describe('timeline author sources', () => {
 		);
 		const otherRequests = postRequests().filter((request) => !listRequests.includes(request));
 		expect(listRequests.map(({ filters }) => filters.length)).toEqual([2, 2]);
-		const listSource = requests.find(({ filters }) => filters[0].kinds?.includes(Followsets))!;
 
-		answer(listSource, addressableList('3', [], 101));
+		await cache.putCachedLatestEvent(addressableList('3', [], 101));
 		await vi.waitFor(() => expect(listRequests.every(({ closed }) => closed)).toBe(true));
 		expect(postRequests()).toHaveLength(6);
 		expect(otherRequests.every(({ closed }) => !closed)).toBe(true);

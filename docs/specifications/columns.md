@@ -177,6 +177,7 @@ Following Timeline columns and custom timelines with an event address in an auth
 - Use a cached author-source event when available so post retrieval can start while the relay request is in progress.
 - Request the latest author-source event from relays once when the timeline subscription starts. If the cache is unavailable, use the relay result to resolve the authors.
 - If the relay refresh fails, continue retrieving posts with the cached author-source event when available.
+- Reevaluate the author set when the cached author-source event changes, including after a follow or unfollow change is published and cached.
 - When the resolved set of authors changes, update which authors the timeline retrieves and retain the posts already retrieved.
 
 ## 4. Column Actions from Posts
