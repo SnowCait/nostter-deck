@@ -64,10 +64,20 @@ jobs:
     if: needs.plan.outputs.first-release == 'true' || needs.plan.outputs.change-level != 'none'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     outputs:
       commit-sha: ${{ steps.release-commit.outputs.commit-sha }}
     steps:
+      - &check-drafts
+        name: Check for unfinished drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          if jq -e 'any(.[][]; .draft)' <<< "$releases" >/dev/null; then
+            echo 'An unfinished draft release exists.' >&2
+            exit 1
+          fi
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ needs.plan.outputs.commit-sha }}
@@ -93,17 +103,6 @@ jobs:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
-      - name: Check release state
-        if: steps.version.outputs.update == 'true'
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -c 'add // []')
-          if jq -e 'any(.[]; .draft)' <<< "$releases" >/dev/null; then
-            echo 'An unfinished draft release exists.' >&2
-            exit 1
-          fi
       - name: Update version
         if: steps.version.outputs.update == 'true'
         env:
@@ -124,9 +123,18 @@ jobs:
           git add -- package.json package-lock.json
           git commit -m "Update application version to $RELEASE_VERSION"
           git push origin HEAD:refs/heads/main
-      - name: Output release commit
+      - name: Verify and output release commit
         id: release-commit
-        run: echo "commit-sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.plan.outputs.release-version }}
+        run: |
+          committed_version=$(git show HEAD:package.json | jq -er .version)
+          if [[ "$committed_version" != "$RELEASE_VERSION" ]]; then
+            echo 'The committed version does not match the release plan.' >&2
+            exit 1
+          fi
+          echo "commit-sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   ci:
     needs: update-version
@@ -151,3 +159,104 @@ jobs:
     uses: ./.github/workflows/native-build.yml
     with:
       commit-sha: ${{ needs.update-version.outputs.commit-sha }}
+
+  prepare-release:
+    needs: [plan, update-version, web-build, native-build]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    outputs:
+      release-id: ${{ steps.draft.outputs.release-id }}
+      release-tag: ${{ needs.plan.outputs.release-tag }}
+      commit-sha: ${{ needs.update-version.outputs.commit-sha }}
+    steps:
+      - name: Download native packages
+        run: |
+          gh run download "$GITHUB_RUN_ID" --dir packages \
+            --name nostter-deck-windows-x64-nsis \
+            --name nostter-deck-macos-arm64-dmg \
+            --name nostter-deck-macos-x64-dmg \
+            --name nostter-deck-linux-x64-deb
+      - *check-drafts
+      - name: Create draft release
+        id: draft
+        shell: bash
+        env:
+          PREVIOUS_REF: ${{ needs.plan.outputs.previous-ref }}
+          RELEASE_TAG: ${{ needs.plan.outputs.release-tag }}
+          RELEASE_SHA: ${{ needs.update-version.outputs.commit-sha }}
+        run: |
+          latest_ref=$(git ls-remote --tags --refs --sort=-version:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" |
+            awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ && !found {print $2; found=1}')
+          if [[ "$latest_ref" != "${PREVIOUS_REF:+refs/tags/$PREVIOUS_REF}" ]]; then
+            echo 'The latest release tag does not match the release plan.' >&2
+            exit 1
+          fi
+          notes=()
+          if [[ -n "$PREVIOUS_REF" ]]; then
+            notes+=(--notes-start-tag "$PREVIOUS_REF")
+          fi
+          shopt -s failglob
+          gh release create "$RELEASE_TAG" \
+            packages/nostter-deck-windows-x64-nsis/*.exe \
+            packages/nostter-deck-macos-arm64-dmg/*.dmg \
+            packages/nostter-deck-macos-x64-dmg/*.dmg \
+            packages/nostter-deck-linux-x64-deb/*.deb \
+            --draft --target "$RELEASE_SHA" --generate-notes "${notes[@]}"
+          release_id=$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)
+          echo "release-id=$release_id" >> "$GITHUB_OUTPUT"
+
+  deploy-pages:
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - &verify-draft
+        name: Verify draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.prepare-release.outputs.release-id }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release-tag }}
+          RELEASE_SHA: ${{ needs.prepare-release.outputs.commit-sha }}
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" |
+            jq -e --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" \
+              '.draft and .tag_name == $tag and .target_commitish == $sha' >/dev/null; then
+            echo 'The prepared draft release no longer matches the release plan.' >&2
+            exit 1
+          fi
+          tag_ref="refs/tags/$RELEASE_TAG"
+          tagged_sha=$(git ls-remote --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$tag_ref" "$tag_ref^{}" |
+            awk 'NR == 1 || /\^\{\}$/ {sha=$1} END {print sha}')
+          if [[ -n "$tagged_sha" && "$tagged_sha" != "$RELEASE_SHA" ]]; then
+            echo "Release tag $RELEASE_TAG points to a different commit." >&2
+            exit 1
+          fi
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1
+
+  publish-release:
+    needs: [prepare-release, deploy-pages]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - *verify-draft
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release-tag }}
+        run: gh release edit "$RELEASE_TAG" --draft=false
