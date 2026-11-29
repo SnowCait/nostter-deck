@@ -96,10 +96,13 @@ function createFollowListController(
 		state.publishError = false;
 
 		try {
-			while (state.desired) {
+			while (true) {
+				if (!state.desired) {
+					return;
+				}
 				const signer = getSigner();
 				if (!signer) {
-					throw new Error('No signer available for the follow list account');
+					break;
 				}
 				const update = $state.snapshot(state.desired);
 				let createdAt = now();
@@ -112,9 +115,7 @@ function createFollowListController(
 				lastAttemptCreatedAt = createdAt;
 				const result = await publishFollowList(update, pubkey, signer, createdAt);
 				if (!result.ok) {
-					state.desired = state.event;
-					state.publishError = true;
-					return;
+					break;
 				}
 				state.event = result.event as Nostr.Event<typeof Contacts>;
 				if (sameList(state.desired, state.event)) {
@@ -122,11 +123,12 @@ function createFollowListController(
 				}
 			}
 		} catch {
-			state.desired = state.event;
-			state.publishError = true;
+			// Restore the confirmed list after a failed publication.
 		} finally {
 			isPublishing = false;
 		}
+		state.desired = state.event;
+		state.publishError = true;
 	}
 
 	function changeFollow(pubkey: string, following: boolean) {
