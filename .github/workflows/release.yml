@@ -61,6 +61,7 @@ jobs:
 
   update-version:
     needs: plan
+    if: needs.plan.outputs.first-release == 'true' || needs.plan.outputs.change-level != 'none'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -76,7 +77,6 @@ jobs:
           node-version: '24.x'
           package-manager-cache: false
       - name: Check committed version
-        if: needs.plan.outputs.release-version != ''
         id: version
         env:
           RELEASE_VERSION: ${{ needs.plan.outputs.release-version }}
