@@ -95,46 +95,45 @@ function createFollowListController(
 		return loading;
 	}
 
-	function startPublishing(): boolean {
+	async function startPublishing() {
 		if (isPublishing) {
-			return false;
+			return;
 		}
 		isPublishing = true;
 		state.publishError = null;
 
-		void (async () => {
-			try {
-				while (state.desired) {
-					const signer = getSigner();
-					if (!signer) {
-						throw new Error('No signer available for the follow list account');
-					}
-					const update = $state.snapshot(state.desired);
-					let createdAt = now();
-					if (state.event) {
-						createdAt = Math.max(createdAt, state.event.created_at + 1);
-					}
-					if (lastAttemptCreatedAt !== undefined) {
-						createdAt = Math.max(createdAt, lastAttemptCreatedAt + 1);
-					}
-					lastAttemptCreatedAt = createdAt;
-					const result = await publishFollowList(update, pubkey, signer, createdAt);
-					if (!result.ok) {
-						state.publishError = { type: 'publish', result };
-						return;
-					}
-					state.event = result.event as Nostr.Event<typeof Contacts>;
-					if (sameList(state.desired, state.event)) {
-						return;
-					}
+		try {
+			while (state.desired) {
+				const signer = getSigner();
+				if (!signer) {
+					throw new Error('No signer available for the follow list account');
 				}
-			} catch (error) {
-				state.publishError = { type: 'exception', error };
-			} finally {
-				isPublishing = false;
+				const update = $state.snapshot(state.desired);
+				let createdAt = now();
+				if (state.event) {
+					createdAt = Math.max(createdAt, state.event.created_at + 1);
+				}
+				if (lastAttemptCreatedAt !== undefined) {
+					createdAt = Math.max(createdAt, lastAttemptCreatedAt + 1);
+				}
+				lastAttemptCreatedAt = createdAt;
+				const result = await publishFollowList(update, pubkey, signer, createdAt);
+				if (!result.ok) {
+					state.desired = state.event;
+					state.publishError = { type: 'publish', result };
+					return;
+				}
+				state.event = result.event as Nostr.Event<typeof Contacts>;
+				if (sameList(state.desired, state.event)) {
+					return;
+				}
 			}
-		})();
-		return true;
+		} catch (error) {
+			state.desired = state.event;
+			state.publishError = { type: 'exception', error };
+		} finally {
+			isPublishing = false;
+		}
 	}
 
 	function changeFollow(pubkey: string, following: boolean) {
@@ -148,17 +147,8 @@ function createFollowListController(
 			return false;
 		}
 		state.desired = update;
-		if (!state.publishError) {
-			startPublishing();
-		}
+		void startPublishing();
 		return true;
-	}
-
-	function retry() {
-		if (!isActive() || !state.publishError) {
-			return false;
-		}
-		return startPublishing();
 	}
 
 	loading = load();
@@ -167,7 +157,6 @@ function createFollowListController(
 		reload,
 		follow: (pubkey: string) => changeFollow(pubkey, true),
 		unfollow: (pubkey: string) => changeFollow(pubkey, false),
-		retry,
 		isFollowing: (pubkey: string): boolean =>
 			state.desired?.tags.some((tag) => tag[0] === 'p' && tag[1] === pubkey) ?? false,
 		get status() {
