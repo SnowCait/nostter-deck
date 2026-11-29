@@ -2,6 +2,14 @@
 
 Target responsibility boundaries for new code and incremental refactoring. Existing placement does not define where new code belongs.
 
+## Simplicity
+
+- Prefer the simplest design that satisfies the current requirements.
+- Reconsider requirements and design decisions when they introduce unnecessary complexity.
+- Prefer standard functionality and existing solutions over custom implementations.
+- Introduce abstractions, state, and special cases only when required by current requirements.
+- Remove code and tests that no longer serve a required behavior.
+
 ## Structure
 
 Under `src/lib/`:
