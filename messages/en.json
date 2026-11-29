@@ -143,7 +143,7 @@
 	"channel_post_text": "Channel message",
 	"channel_compose_placeholder": "Message",
 	"custom_timeline_filters": "REQ filters",
-	"custom_timeline_filters_help": "Use a Nostr REQ filter array. authors normally accepts pubkey arrays; this app also accepts a single address string like kind:pubkey:identifier. The app manages limit.",
+	"custom_timeline_filters_help": "Use a Nostr REQ filter array. authors normally accepts pubkey arrays; this app also accepts a single address string like kind:pubkey:identifier.",
 	"custom_timeline_relays": "Relays",
 	"custom_timeline_relay_mode_default": "Default",
 	"custom_timeline_relay_mode_account": "Account",

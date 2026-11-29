@@ -4,7 +4,7 @@ import { parseNostrFilters } from './filters';
 const pubkey = 'a'.repeat(64);
 
 describe('nostr filters', () => {
-	test.each([['{"kinds":[1],"limit":20}'], ['[]'], ['[{"kinds":[1],"limit":20}, 1]']])(
+	test.each([['{"kinds":[1]}'], ['[]'], ['[{"kinds":[1]}, 1]']])(
 		'rejects invalid filter JSON: %s',
 		(draft) => {
 			expect(parseNostrFilters(draft)).toBeNull();

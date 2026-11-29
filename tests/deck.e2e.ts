@@ -396,7 +396,7 @@ test.describe('nostter deck', () => {
 		await page.setViewportSize({ width: 390, height: 844 });
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 
 		const sourceColumn = deckColumns(page).first();
@@ -944,7 +944,7 @@ test.describe('nostter deck', () => {
 		await expect(filtersInput).toHaveValue('[{"kinds":[1]}]');
 		await expect(page.getByText(/kind:pubkey:identifier/)).toHaveCount(0);
 		await page.getByRole('button', { name: /kind:pubkey:identifier/ }).click();
-		await expect(page.getByText(/The app manages limit/)).toBeVisible();
+		await expect(page.getByText(/kind:pubkey:identifier/)).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(page.getByText(/kind:pubkey:identifier/)).toHaveCount(0);
 		await expect(page.getByRole('radio', { name: 'Default', exact: true })).toBeChecked();
@@ -1203,7 +1203,7 @@ test.describe('nostter deck', () => {
 		await expect(customColumn.getByLabel('wss://nos.lol/')).not.toBeChecked();
 		await expect(editedCustomRelaysInput).toHaveValue('wss://relay.example.com/');
 
-		await editedFiltersInput.fill(JSON.stringify({ kinds: [ShortTextNote], limit: 2 }));
+		await editedFiltersInput.fill(JSON.stringify({ kinds: [ShortTextNote] }));
 		await expect(filterSaveButton).toBeDisabled();
 		await expect(customColumn.getByText('Hello from a custom Nostr timeline')).toBeVisible();
 		await expectStoredCustomTimelineColumn(
@@ -1284,7 +1284,7 @@ test.describe('nostter deck', () => {
 		await openDeck(page);
 		await addCustomTimelineColumn(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'live-target', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'live-target' }]
 		});
 
 		const columns = deckColumns(page);
@@ -1339,7 +1339,7 @@ test.describe('nostter deck', () => {
 		await openDeck(page);
 		await addCustomTimelineColumn(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 
 		const columns = deckColumns(page);
@@ -1439,9 +1439,7 @@ test.describe('nostter deck', () => {
 		const profileAuthorsKey = [textEventPubkey, staleContactPubkey].sort().join(',');
 
 		await addCustomTimelineColumn(page, {
-			filters: [
-				{ kinds: [ShortTextNote], authors: [textEventPubkey, staleContactPubkey], limit: 20 }
-			]
+			filters: [{ kinds: [ShortTextNote], authors: [textEventPubkey, staleContactPubkey] }]
 		});
 
 		await expect(columns.first().getByText('Hello from a custom Nostr timeline')).toBeVisible();
@@ -1462,7 +1460,7 @@ test.describe('nostter deck', () => {
 		const columns = deckColumns(page);
 
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [Repost], limit: 20 }]
+			filters: [{ kinds: [Repost] }]
 		});
 
 		const customColumn = columns.first();
@@ -1485,7 +1483,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], limit: 20 }]
+			filters: [{ kinds: [ShortTextNote] }]
 		});
 
 		const article = deckColumns(page)
@@ -1516,7 +1514,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], limit: 20 }]
+			filters: [{ kinds: [ShortTextNote] }]
 		});
 
 		const article = deckColumns(page)
@@ -1553,7 +1551,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [Repost], limit: 20 }]
+			filters: [{ kinds: [Repost] }]
 		});
 
 		const repostArticle = deckColumns(page)
@@ -1583,7 +1581,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], limit: 20 }]
+			filters: [{ kinds: [ShortTextNote] }]
 		});
 
 		const quote = deckColumns(page)
@@ -1624,7 +1622,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], limit: 20 }]
+			filters: [{ kinds: [ShortTextNote] }]
 		});
 
 		const sourceColumn = deckColumns(page).first();
@@ -1671,7 +1669,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [30000], limit: 20 }]
+			filters: [{ kinds: [30000] }]
 		});
 
 		const article = deckColumns(page)
@@ -1712,7 +1710,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [30000], limit: 20 }]
+			filters: [{ kinds: [30000] }]
 		});
 
 		const article = deckColumns(page)
@@ -1755,7 +1753,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [30000], limit: 20 }]
+			filters: [{ kinds: [30000] }]
 		});
 
 		const article = deckColumns(page)
@@ -1784,7 +1782,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'sensitive', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'sensitive' }]
 		});
 
 		const sensitiveColumn = deckColumns(page).first();
@@ -1824,7 +1822,7 @@ test.describe('nostter deck', () => {
 		);
 
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 		const threadSourceColumn = deckColumns(page).nth(2);
 		await threadSourceColumn
@@ -1854,7 +1852,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [Repost], search: 'sensitive-repost', limit: 20 }]
+			filters: [{ kinds: [Repost], search: 'sensitive-repost' }]
 		});
 
 		const column = deckColumns(page).first();
@@ -1878,7 +1876,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], limit: 20 }]
+			filters: [{ kinds: [ShortTextNote] }]
 		});
 
 		const customColumn = deckColumns(page).first();
@@ -1947,7 +1945,7 @@ test.describe('nostter deck', () => {
 		await openDeck(page);
 
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [Repost], limit: 20 }]
+			filters: [{ kinds: [Repost] }]
 		});
 		const repostColumn = deckColumns(page).first();
 		await expect(repostColumn.getByTestId('muted-post')).toHaveCount(2);
@@ -1961,7 +1959,7 @@ test.describe('nostter deck', () => {
 		).toHaveCount(1);
 
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], limit: 20 }]
+			filters: [{ kinds: [ShortTextNote] }]
 		});
 		const notesColumn = deckColumns(page).nth(1);
 		const referencesArticle = notesColumn
@@ -1976,7 +1974,7 @@ test.describe('nostter deck', () => {
 		await expect(referencesArticle.getByText('Quoted short text note')).toHaveCount(1);
 
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 		const threadSourceColumn = deckColumns(page).nth(2);
 		await threadSourceColumn
@@ -2010,7 +2008,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 
 		const sourceColumn = deckColumns(page).first();
@@ -2040,7 +2038,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], limit: 20 }]
+			filters: [{ kinds: [ShortTextNote] }]
 		});
 
 		const sourceColumn = deckColumns(page).first();
@@ -2089,7 +2087,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [Repost], limit: 20 }]
+			filters: [{ kinds: [Repost] }]
 		});
 
 		const sourceColumn = deckColumns(page).first();
@@ -2115,7 +2113,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 
 		const sourceColumn = deckColumns(page).first();
@@ -2138,7 +2136,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page, { isLoggedIn: true });
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 
 		const replyArticle = deckColumns(page)
@@ -2169,10 +2167,10 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], limit: 20 }]
+			filters: [{ kinds: [ShortTextNote] }]
 		});
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'edited', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'edited' }]
 		});
 
 		const columns = deckColumns(page);
@@ -2252,7 +2250,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 
 		await expect(deckColumns(page).first().getByText('Direct thread reply')).toBeVisible();
@@ -2292,7 +2290,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page);
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 
 		const column = deckColumns(page).first();
@@ -3242,7 +3240,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page, { isLoggedIn: true });
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'thread-entry', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'thread-entry' }]
 		});
 		await expect(deckColumns(page).first().getByText('Direct thread reply')).toBeVisible();
 
@@ -3612,7 +3610,7 @@ test.describe('nostter deck', () => {
 		await installFakeNostrRelay(page);
 		await openDeck(page, { isLoggedIn: true });
 		await addCustomTimelineColumn(page, {
-			filters: [{ kinds: [ShortTextNote], search: 'quote-source', limit: 20 }]
+			filters: [{ kinds: [ShortTextNote], search: 'quote-source' }]
 		});
 
 		const customColumn = deckColumns(page).last();

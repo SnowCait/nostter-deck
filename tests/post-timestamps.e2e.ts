@@ -94,7 +94,7 @@ test('updates timestamps at midnight, on appearance changes, and as posts age', 
 
 	await openDeck(page);
 	await addCustomTimelineColumn(page, {
-		filters: [{ kinds: [ShortTextNote, Repost, Reaction], limit: 20 }]
+		filters: [{ kinds: [ShortTextNote, Repost, Reaction] }]
 	});
 	const column = deckColumns(page).first();
 	const row = (id: string) => column.locator(`[data-post-key="${id}"]`);
