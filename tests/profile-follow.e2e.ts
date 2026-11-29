@@ -11,7 +11,7 @@ for (const rejectPublish of [false, true]) {
 		async ({ page }) => {
 			await installFakeNostrRelay(page, { rejectPublish });
 			await openDeck(page, { isLoggedIn: true });
-			await addCustomTimelineColumn(page, { filters: [{ kinds: [ShortTextNote], limit: 20 }] });
+			await addCustomTimelineColumn(page, { filters: [{ kinds: [ShortTextNote] }] });
 
 			const timeline = deckColumns(page).first();
 			const profile = page.getByTestId('profile-column');

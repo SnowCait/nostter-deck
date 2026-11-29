@@ -268,7 +268,7 @@ describe('timeline runtime', () => {
 				width: 'standard'
 			})
 		).toEqual({
-			filters: [{ kinds: [ChannelMessage], '#e': ['4'.repeat(64)], limit: 20 }],
+			filters: [{ kinds: [ChannelMessage], '#e': ['4'.repeat(64)] }],
 			relays: {
 				type: 'custom',
 				urls: expect.arrayContaining(['wss://relay.example/'])
@@ -276,7 +276,7 @@ describe('timeline runtime', () => {
 		});
 	});
 
-	test('creates a Following Timeline request with an initial limit', () => {
+	test('creates a Following Timeline request', () => {
 		expect(
 			getTimelineRequest({
 				id: 'following',
@@ -291,8 +291,7 @@ describe('timeline runtime', () => {
 			filters: [
 				{
 					kinds: [ShortTextNote],
-					authors: `3:${'5'.repeat(64)}:`,
-					limit: 20
+					authors: `3:${'5'.repeat(64)}:`
 				}
 			],
 			relays: {

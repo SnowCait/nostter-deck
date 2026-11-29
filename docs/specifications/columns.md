@@ -166,6 +166,7 @@ The existing default title behavior for Custom Timeline and Website columns rema
 - Allow users to specify Nostr retrieval criteria (filters) and relays, and display events retrieved using those criteria.
 - Filters and relay selection are required.
 - Users can change the filters and relay selection after creating the column.
+- The application manages `limit` and excludes it from saved column settings.
 
 ### 3.7 Website
 
@@ -211,6 +212,7 @@ Following Timeline columns and custom timelines with an event address in an auth
 ## 6. Loading and Persistence
 
 - Timelines distinguish between loading, no results, and retrieval failure states.
+- The application controls how many events timelines request independently of column settings.
 - Save each regular column's type, order, display settings, and type-specific settings with its deck.
 - Restore saved settings when the application is opened again.
 - Retrieved events, temporary columns, and loading state are not part of a regular column's saved settings.

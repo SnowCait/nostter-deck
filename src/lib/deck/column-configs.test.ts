@@ -160,7 +160,7 @@ describe('column config normalization', () => {
 					id: 'custom',
 					type: 'timeline',
 					timelineKind: 'custom',
-					filters: [{ kinds: [1], limit: 20 }],
+					filters: [{ kinds: [1], limit: 7, search: 'nostter', since: 10, until: 20 }],
 					relays: { type: 'nip65', pubkey: 'A'.repeat(64) },
 					width: 'narrow'
 				}
@@ -183,7 +183,7 @@ describe('column config normalization', () => {
 				id: 'custom',
 				type: 'timeline',
 				timelineKind: 'custom',
-				filters: [{ kinds: [1], limit: 20 }],
+				filters: [{ kinds: [1], search: 'nostter', since: 10, until: 20 }],
 				relays: { type: 'nip65', pubkey: 'a'.repeat(64) },
 				width: 'narrow'
 			}

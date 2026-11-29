@@ -71,7 +71,7 @@
 	let userPostsSettings = $state<UserPostsSettings | null>(null);
 	let searchQuery = $state('');
 	let channelTarget = $state('');
-	let customTimelineFilters = $state('[{"kinds":[1],"limit":20}]');
+	let customTimelineFilters = $state('[{"kinds":[1]}]');
 	let presetTimelineRelayDraft = $state<RelaySelection | null>({ type: 'default' });
 	let customTimelineRelayDraft = $state<RelaySelection | null>({ type: 'default' });
 	let presetRelayColumnChoice = $state<ColumnChoice>(defaultColumnType);
@@ -226,7 +226,7 @@
 		userPostsSettings = null;
 		searchQuery = '';
 		channelTarget = '';
-		customTimelineFilters = '[{"kinds":[1],"limit":20}]';
+		customTimelineFilters = '[{"kinds":[1]}]';
 		presetTimelineRelayDraft = { type: 'default' };
 		customTimelineRelayDraft = { type: 'default' };
 		presetRelayColumnChoice = defaultColumnType;

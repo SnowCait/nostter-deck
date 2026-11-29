@@ -96,14 +96,14 @@ describe('column config drafts', () => {
 			createColumnConfigFromDraft({
 				...baseDraft,
 				columnType: 'custom_timeline',
-				customTimelineFilters: [{ kinds: [1], limit: 20 }],
+				customTimelineFilters: [{ kinds: [1] }],
 				customTimelineRelays: { type: 'nip65', pubkey: 'a'.repeat(64) }
 			})
 		).toEqual({
 			id: 'column-1',
 			type: 'timeline',
 			timelineKind: 'custom',
-			filters: [{ kinds: [1], limit: 20 }],
+			filters: [{ kinds: [1] }],
 			relays: { type: 'nip65', pubkey: 'a'.repeat(64) },
 			width: 'standard'
 		});

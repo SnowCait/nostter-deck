@@ -36,7 +36,6 @@ export type TimelineRequest = {
 
 export const timelinePageSize = 100;
 export const maxVisibleTimelineEvents = 200;
-export const presetTimelineInitialLimit = 20;
 
 export function emptyTimelineRuntime(timelineKey = ''): TimelineRuntime {
 	return {
@@ -77,8 +76,7 @@ export function getTimelineRequest(column: ColumnConfig): TimelineRequest | null
 			filters: [
 				{
 					kinds: [ShortTextNote],
-					authors: `3:${column.pubkey}:`,
-					limit: presetTimelineInitialLimit
+					authors: `3:${column.pubkey}:`
 				}
 			],
 			relays: column.relays
@@ -90,8 +88,7 @@ export function getTimelineRequest(column: ColumnConfig): TimelineRequest | null
 			filters: [
 				{
 					kinds: [ShortTextNote, Repost],
-					authors: [column.pubkey],
-					limit: presetTimelineInitialLimit
+					authors: [column.pubkey]
 				}
 			],
 			relays: column.relays,
@@ -104,8 +101,7 @@ export function getTimelineRequest(column: ColumnConfig): TimelineRequest | null
 			filters: [
 				{
 					kinds: [ShortTextNote, Repost, Reaction],
-					'#p': [column.pubkey],
-					limit: presetTimelineInitialLimit
+					'#p': [column.pubkey]
 				}
 			],
 			relays: column.relays
@@ -117,8 +113,7 @@ export function getTimelineRequest(column: ColumnConfig): TimelineRequest | null
 			filters: [
 				{
 					kinds: [ChannelMessage],
-					'#e': [column.channelId],
-					limit: presetTimelineInitialLimit
+					'#e': [column.channelId]
 				}
 			],
 			relays: column.relays
@@ -126,7 +121,7 @@ export function getTimelineRequest(column: ColumnConfig): TimelineRequest | null
 	}
 
 	return {
-		filters: [{ kinds: [ShortTextNote], search: column.query, limit: presetTimelineInitialLimit }],
+		filters: [{ kinds: [ShortTextNote], search: column.query }],
 		relays: { type: 'custom', urls: [...searchRelays] }
 	};
 }

@@ -23,11 +23,10 @@ const second = 'c'.repeat(64);
 const third = 'd'.repeat(64);
 const relay = 'wss://timeline.example/';
 const listKey = [owner, Followsets, 'favorites'] as const;
-const followListFilter = { authors: `${Contacts}:${owner}:`, kinds: [ShortTextNote], limit: 20 };
+const followListFilter = { authors: `${Contacts}:${owner}:`, kinds: [ShortTextNote] };
 const listFilter = {
 	authors: `${Followsets}:${owner}:favorites`,
-	kinds: [ShortTextNote],
-	limit: 15
+	kinds: [ShortTextNote]
 };
 
 type RelayRequest = {
@@ -130,6 +129,24 @@ afterEach(async () => {
 	}
 	vi.restoreAllMocks();
 	await cache.deletePersistentLatestEventCacheForTests();
+});
+
+test('applies the same initial limit to every filter and omits it from live requests', () => {
+	start([
+		{ kinds: [ShortTextNote], search: 'nostter', since: 10 },
+		{ kinds: [ShortTextNote], authors: [first] }
+	]);
+	const [initial, live] = postRequests();
+	const boundary = initial.filters[0].until;
+	expect(boundary).toEqual(expect.any(Number));
+	expect(initial.filters).toEqual([
+		{ kinds: [ShortTextNote], search: 'nostter', since: 10, until: boundary, limit: 20 },
+		{ kinds: [ShortTextNote], authors: [first], until: boundary, limit: 20 }
+	]);
+	expect(live.filters).toEqual([
+		{ kinds: [ShortTextNote], search: 'nostter', since: boundary },
+		{ kinds: [ShortTextNote], authors: [first], since: boundary }
+	]);
 });
 
 describe('timeline author sources', () => {

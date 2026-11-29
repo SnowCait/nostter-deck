@@ -37,6 +37,8 @@ import { combineRelays, normalizeRelay, profileRelays, resolveRelaySelection } f
 
 export type TimelineEventPhase = 'initial' | 'live';
 
+const timelineInitialLimit = 20;
+
 type CustomTimelineSubscriptionOptions = {
 	filters: NostrFilter[];
 	relays: RelaySelection;
@@ -91,20 +93,15 @@ export function startCustomTimelineSubscription({
 		if (phase === 'initial') {
 			return {
 				...filter,
+				limit: timelineInitialLimit,
 				until: subscriptionBoundary
 			} as LazyFilter;
 		}
 
-		return {
-			...omitFilterKeys(filter, ['limit', 'until']),
-			since: subscriptionBoundary
-		} as LazyFilter;
-	}
-
-	function omitFilterKeys(filter: NostrFilter, omittedKeys: string[]) {
-		return Object.fromEntries(
-			Object.entries(filter).filter(([key]) => !omittedKeys.includes(key))
-		) as NostrFilter;
+		const liveFilter = { ...filter };
+		delete liveFilter.until;
+		liveFilter.since = subscriptionBoundary;
+		return liveFilter as LazyFilter;
 	}
 
 	function startTimelineFilters(nextFilters: NostrFilter[]) {
