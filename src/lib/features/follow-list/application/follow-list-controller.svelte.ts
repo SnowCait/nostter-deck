@@ -10,6 +10,8 @@ type AccountAccess = {
 	getAccountPubkey: () => string | null;
 	getSigner: () => EventSigner | null;
 };
+export type FollowListController = ReturnType<typeof createFollowListController>;
+
 type LoadStatus = 'loading' | 'ready' | 'failed';
 type PublishError =
 	| { type: 'publish'; result: Extract<PublishPostResult, { ok: false }> }
@@ -31,7 +33,7 @@ function sameList(desired: FollowListUpdate, event: FollowListUpdate) {
 
 export function createFollowListControllers({ getAccountPubkey, getSigner }: AccountAccess) {
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- Creating a controller should not retrigger the auth effect.
-	const controllers = new Map<string, ReturnType<typeof createFollowListController>>();
+	const controllers = new Map<string, FollowListController>();
 
 	return {
 		getOrCreateActiveController() {
@@ -154,6 +156,7 @@ function createFollowListController(
 	loading = load();
 
 	return {
+		pubkey,
 		reload,
 		follow: (pubkey: string) => changeFollow(pubkey, true),
 		unfollow: (pubkey: string) => changeFollow(pubkey, false),

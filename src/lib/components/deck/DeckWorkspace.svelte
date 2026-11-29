@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { FollowListController } from '$lib/features/follow-list/application/follow-list-controller.svelte';
 	import DeckColumn from '$lib/components/deck/DeckColumn.svelte';
 	import ProfileColumn from '$lib/components/deck/ProfileColumn.svelte';
 	import ThreadColumn from '$lib/components/deck/ThreadColumn.svelte';
@@ -34,6 +35,7 @@
 		emojiReactionController: ReturnType<typeof createEmojiReactionController>;
 		isDesktopSingleColumn: boolean;
 		isLoggedIn: boolean;
+		followListController: FollowListController | undefined;
 		textClass: FontSizeTextClasses;
 		avatarShape: AvatarShape;
 		postActionVisibility: PostActionVisibility;
@@ -61,6 +63,7 @@
 		emojiReactionController,
 		isDesktopSingleColumn,
 		isLoggedIn,
+		followListController,
 		textClass,
 		avatarShape,
 		postActionVisibility,
@@ -213,6 +216,7 @@
 			error={detailController.profileRuntime.error}
 			{isSingleColumn}
 			{isLoggedIn}
+			{followListController}
 			{textClass}
 			{avatarShape}
 			{postActionVisibility}
