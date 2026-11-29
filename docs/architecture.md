@@ -36,6 +36,12 @@ Create subdirectories only for clear responsibilities. These layers are optional
 - Shared Nostr infrastructure must not depend on features, deck behavior, or UI. Platform code must not depend on Nostr, features, deck behavior, or UI.
 - Avoid circular dependencies.
 
+## Relay Communication
+
+- Do not assume that relays are available, responsive, or protocol-compliant.
+- Where an operation can proceed with partial results, do not require every relay to respond successfully.
+- Preserve valid results from responding relays and distinguish retrieval failures from successful empty results.
+
 ## Root Page
 
 - Keep `src/routes/+page.svelte` limited to composition, controller wiring, and lifecycle wiring.
