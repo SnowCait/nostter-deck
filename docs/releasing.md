@@ -14,11 +14,9 @@ Classify changes by their impact on users, not by their size, implementation dif
 
 Git tags use the `vMAJOR.MINOR.PATCH` format and are the source of truth for release versions.
 
-Update the application version in `package.json` and synchronize `package-lock.json` through a dedicated pull request before releasing.
+Update the application version in `package.json` and synchronize `package-lock.json` through a dedicated commit on `main` before releasing.
 
-Assign `release:none` to version update pull requests.
-
-Automate the creation and merging of version update pull requests using a GitHub App without bypassing branch protection or required checks.
+Allow the dedicated release GitHub App to bypass pull request and pre-merge check requirements for version update commits. Keep branch protection requirements unchanged for other actors.
 
 ## Pull Requests
 
@@ -43,7 +41,13 @@ Run automated releases once a day to reduce update frequency for users.
 
 Allow manual releases when changes need to be distributed sooner.
 
-Include all changes merged into `main` since the previous release, up to the selected release commit.
+Select a source commit on `main` before calculating the release version. Include all changes merged into `main` since the previous release, up to that commit.
+
+Only the changes required to update the application version may be added to the selected source commit for the release.
+
+If `main` advances before the version update commit can be applied, abandon the release plan without publishing. Do not expand the scope of an existing release plan or rewrite branch history.
+
+Once the release commit is determined, use that exact commit throughout the release process, regardless of subsequent changes to `main`.
 
 Determine the next version automatically using the highest release impact among the included pull requests. Increment the version once, regardless of the number of pull requests.
 
