@@ -1,19 +1,13 @@
 import { ShortTextNote } from 'nostr-tools/kinds';
 import { getQuoteTags } from '$lib/nostr/posts';
-import { loadEventsByIds, storeEvent } from '$lib/nostr/event-cache';
-import {
-	clearTimelineColumn,
-	hasNewerTimelineEvents,
-	hasOlderTimelineEvents,
-	loadNewerTimelineEvents,
-	loadOlderTimelineEvents,
-	storeTimelineEvents
-} from './timeline-cache';
+import { storeEvent } from '$lib/nostr/event-cache';
+import { clearTimelineColumn, storeTimelineEvents } from './timeline-cache';
 import {
 	emptyTimelineRuntime,
 	getTimelineRequest,
 	getTimelineSignature,
 	isFetchableTimelineColumn,
+	timelinePageSize,
 	type TimelineRuntime
 } from './timeline-runtime';
 import { createTimelineEventBatcher } from './timeline-event-batcher';
@@ -40,31 +34,25 @@ export function createTimelineController({
 }: TimelineControllerOptions) {
 	let runtimes = $state<Record<string, TimelineRuntime>>({});
 
-	const pagination = createTimelinePagination({
-		getRuntime,
-		setRuntime,
-		updateRuntime,
-		loadEventsByIds,
-		loadOlderTimelineEvents,
-		loadNewerTimelineEvents,
-		hasOlderTimelineEvents,
-		hasNewerTimelineEvents
-	});
+	const pagination = createTimelinePagination({ getRuntime, updateRuntime });
 	const eventBatcher = createTimelineEventBatcher({
 		getRuntime,
 		setRuntime,
 		updateRuntime,
 		storeEvent,
 		storeTimelineEvents,
-		hydrateReferencedEvents: pagination.hydrateReferencedEvents
+		hydrateReferencedEvents: pagination.hydrateReferencedEvents,
+		isViewingCache: pagination.isViewingCache
 	});
 	const subscriptionManager = createTimelineSubscriptionManager({
 		startSubscription: startCustomTimelineSubscription,
+		observeCache: pagination.start,
 		clearTimelineColumn,
 		setRuntime,
 		updateRuntime,
 		removeRuntime,
 		cancelPendingBatch: eventBatcher.cancelPendingBatch,
+		onInitialPreview: eventBatcher.setInitialPreview,
 		onEvent: eventBatcher.addEvent,
 		onReferencedEvent: eventBatcher.addReferencedEvent,
 		onReferencedEventUnavailable: eventBatcher.markReferencedEventUnavailable
@@ -141,11 +129,32 @@ export function createTimelineController({
 		eventBatcher.stop();
 	}
 
+	async function loadOlderFromRelays(columnId: string) {
+		eventBatcher.flushPendingBatch(columnId);
+		const runtime = getRuntime(columnId);
+		if (!runtime || (runtime.historyStatus !== 'ready' && runtime.historyStatus !== 'failed')) {
+			return;
+		}
+
+		const { timelineKey } = runtime;
+		await pagination.loadOlder(columnId, () => {
+			subscriptionManager.loadOlder(columnId, timelinePageSize, async (events, signal) => {
+				await storeTimelineEvents(columnId, timelineKey, events, signal);
+				await pagination.showOlderRelayPage(columnId, timelineKey, signal);
+			});
+		});
+	}
+
 	return {
 		get runtimes() {
 			return runtimes;
 		},
-		loadOlder: pagination.loadOlder,
+		loadOlder(columnId: string) {
+			if (getRuntime(columnId)?.historyStatus !== 'loading') {
+				return pagination.loadOlder(columnId);
+			}
+		},
+		loadOlderFromRelays,
 		loadNewer: pagination.loadNewer,
 		stop
 	};

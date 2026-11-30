@@ -4,6 +4,7 @@ import type { ColumnConfig } from './types';
 import type { Post, ThreadPost } from '$lib/features/posts/types';
 import {
 	addProfilePostEvent,
+	isProfilePostEvent,
 	addProfileReferencedEvent,
 	markProfileReferencedEventUnavailable
 } from './profile-post-runtime';
@@ -11,6 +12,7 @@ import {
 	emptyTimelineRuntime,
 	getTimelineRequest,
 	timelineRuntimeToPosts,
+	withInitialPreview,
 	type TimelineRuntime
 } from './timeline-runtime';
 import type { ProfilePointer } from '$lib/nostr/nip19';
@@ -41,7 +43,9 @@ type DetailColumnControllerOptions = {
 	requestProfiles: (pubkeys: string[], relays: string[]) => void;
 	focusColumn: (columnId: string, preferPost?: boolean) => void;
 	startThread?: typeof startThreadSubscription;
-	startProfileTimeline?: typeof startCustomTimelineSubscription;
+	startProfileTimeline?: (
+		options: Parameters<typeof startCustomTimelineSubscription>[0]
+	) => Stoppable;
 	resolveRelaySelection?: (selection: RelaySelection, direction?: 'write') => string[];
 	afterStateChange?: () => Promise<void>;
 };
@@ -84,7 +88,10 @@ export function createDetailColumnController({
 	const profilePosts = $derived(
 		detailColumn?.type === 'profile'
 			? timelineRuntimeToPosts(
-					profilePostRuntimes[detailColumn.pubkey] ?? emptyTimelineRuntime(),
+					withInitialPreview(
+						profilePostRuntimes[detailColumn.pubkey] ?? emptyTimelineRuntime(),
+						Infinity
+					),
 					getProfile
 				)
 			: []
@@ -112,8 +119,8 @@ export function createDetailColumnController({
 	}
 
 	function stopProfile() {
-		profilePostRequestId += 1;
 		profilePostSubscription?.stop();
+		profilePostRequestId += 1;
 		profilePostSubscription = null;
 	}
 
@@ -130,6 +137,15 @@ export function createDetailColumnController({
 		profilePostSubscription = startProfileTimeline({
 			filters: [{ kinds: [ShortTextNote, Repost], authors: [pubkey] }],
 			relays: { type: 'custom', urls: relays },
+			onInitialPreview: (events) => {
+				if (profilePostRequestId === requestId) {
+					const runtime = profilePostRuntimes[pubkey] ?? emptyTimelineRuntime(pubkey);
+					setProfilePostRuntime(pubkey, {
+						...runtime,
+						initialPreview: events.filter(isProfilePostEvent)
+					});
+				}
+			},
 			onEvent: (event) => {
 				if (profilePostRequestId !== requestId) {
 					return;
@@ -166,7 +182,7 @@ export function createDetailColumnController({
 					return;
 				}
 				const runtime = profilePostRuntimes[pubkey] ?? emptyTimelineRuntime(pubkey);
-				setProfilePostRuntime(pubkey, { ...runtime, error, isLoading: false });
+				setProfilePostRuntime(pubkey, { ...runtime, error });
 			}
 		});
 	}

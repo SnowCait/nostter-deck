@@ -549,7 +549,9 @@ export async function installFakeNostrRelay(
 						relayTimelineAuthorRequests[key] = (relayTimelineAuthorRequests[key] ?? 0) + 1;
 					}
 					const requestedSearches = filters.flatMap((filter) =>
-						matchesFilterTime(searchPreviewEvent(filter.search), filter) &&
+						(filter.search === 'bulk'
+							? filter.until === undefined
+							: matchesFilterTime(searchPreviewEvent(filter.search), filter)) &&
 						(!filter.kinds || filter.kinds.includes(searchPreviewEvent(filter.search).kind)) &&
 						filter.search
 							? [filter.search]
@@ -660,8 +662,16 @@ export async function installFakeNostrRelay(
 						relaySearchRequests[search] = (relaySearchRequests[search] ?? 0) + 1;
 						setTimeout(() => {
 							if (search === 'bulk') {
-								for (const event of [...bulkEvents].reverse()) {
-									this.emitMessage(['EVENT', subId, event]);
+								const bulkFilter = filters.find((filter) => filter.search === search);
+								for (const event of bulkEvents.toReversed()) {
+									this.emitMessage([
+										'EVENT',
+										subId,
+										{
+											...event,
+											created_at: bulkFilter?.since ?? bulkCreatedAt
+										}
+									]);
 								}
 								return;
 							}
@@ -811,6 +821,10 @@ export async function installFakeNostrRelay(
 						setTimeout(() => {
 							this.emitMessage(['EVENT', subId, namedAddressableListEvent]);
 						}, 5);
+					}
+
+					if (filters.some(({ until }) => until !== undefined)) {
+						setTimeout(() => this.emitMessage(['EOSE', subId]), 20);
 					}
 				}
 

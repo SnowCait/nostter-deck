@@ -2,7 +2,7 @@
 	import { m } from '$lib/paraglide/messages.js';
 	import type { Post } from '$lib/features/posts/types';
 	import type { SharePostResult } from '$lib/features/posts/application/post-share-controller.svelte';
-	import type { TimelineRuntime } from '$lib/deck/timeline-runtime';
+	import { withInitialPreview, type TimelineRuntime } from '$lib/deck/timeline-runtime';
 	import type { FontSizeTextClasses } from '$lib/font-size';
 	import type {
 		CustomEmojiReactionCandidate,
@@ -19,6 +19,7 @@
 	import { classifyNotification } from '$lib/features/notifications/domain/notification-actions';
 	import NotificationContext from '$lib/features/notifications/presentation/NotificationContext.svelte';
 	import TimelineEventCard from './TimelineEventCard.svelte';
+	import { Button } from '$lib/components/ui/button';
 
 	type Props = {
 		runtime: TimelineRuntime;
@@ -55,6 +56,7 @@
 		canSharePost: (post: Post) => boolean;
 		onSharePost: (post: Post) => Promise<SharePostResult> | SharePostResult;
 		onLoadOlder: () => void;
+		onLoadOlderFromRelays: () => void;
 		onLoadNewer: () => void;
 		onOpenProfile: (profile: ProfilePointer) => void;
 		onOpenThread: (post: Post) => void;
@@ -62,7 +64,7 @@
 	};
 
 	const {
-		runtime,
+		runtime: confirmedRuntime,
 		column,
 		isColumnActive,
 		isLoggedIn,
@@ -96,11 +98,13 @@
 		canSharePost,
 		onSharePost,
 		onLoadOlder,
+		onLoadOlderFromRelays,
 		onLoadNewer,
 		onOpenProfile,
 		onOpenThread,
 		onOpenHashtag
 	}: Props = $props();
+	const runtime = $derived(withInitialPreview(confirmedRuntime));
 	let newerSentinel: HTMLDivElement | undefined = $state();
 	let olderSentinel: HTMLDivElement | undefined = $state();
 
@@ -109,6 +113,12 @@
 	);
 	const userPostsColumn = $derived(
 		column.timelineKind === 'preset' && column.sourceKey === 'timeline_user_posts' ? column : null
+	);
+	const hasOlderStored = $derived(runtime.olderPage !== undefined);
+	const hasNewerStored = $derived(runtime.newerPage !== undefined);
+	const showHistoryAction = $derived(
+		runtime.historyStatus === 'loading' ||
+			(!hasOlderStored && runtime.historyStatus !== 'unavailable')
 	);
 	const entries = $derived.by(() => {
 		if (userPostsColumn) {
@@ -155,10 +165,10 @@
 						continue;
 					}
 
-					if (entry.target === newerSentinel && runtime.hasNewerStored && !runtime.isLoadingNewer) {
+					if (entry.target === newerSentinel && hasNewerStored && !runtime.isLoadingNewer) {
 						onLoadNewer();
 					}
-					if (entry.target === olderSentinel && runtime.hasOlderStored && !runtime.isLoadingOlder) {
+					if (entry.target === olderSentinel && hasOlderStored && !runtime.isLoadingOlder) {
 						onLoadOlder();
 					}
 				}
@@ -166,10 +176,10 @@
 			{ root: scrollRoot, rootMargin: '8px 0px' }
 		);
 
-		if (newerSentinel) {
+		if (newerSentinel && hasNewerStored) {
 			observer.observe(newerSentinel);
 		}
-		if (olderSentinel) {
+		if (olderSentinel && hasOlderStored) {
 			observer.observe(olderSentinel);
 		}
 
@@ -177,16 +187,7 @@
 	});
 </script>
 
-{#if runtime.error && (!notificationsColumn || entries.length === 0)}
-	<div
-		class={[
-			'flex h-full items-center justify-center p-6 text-center font-semibold text-rose-600 dark:text-rose-400',
-			textClass.control
-		]}
-	>
-		{m.custom_timeline_error({ message: runtime.error })}
-	</div>
-{:else if runtime.isLoading && entries.length === 0}
+{#if runtime.isLoading && entries.length === 0}
 	<div
 		class={[
 			'flex h-full items-center justify-center p-6 text-center text-slate-500 dark:text-slate-400',
@@ -195,15 +196,26 @@
 	>
 		{m.custom_timeline_loading()}
 	</div>
+{:else if runtime.error && runtime.visibleEventIds.length === 0}
+	<div
+		class={[
+			'flex items-center justify-center p-6 text-center font-semibold text-rose-600 dark:text-rose-400',
+			!showHistoryAction && 'h-full',
+			textClass.control
+		]}
+	>
+		{m.custom_timeline_error({ message: runtime.error })}
+	</div>
 {:else if entries.length === 0}
 	<div
 		class={[
-			'flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-slate-500 dark:text-slate-400',
+			'flex flex-col items-center justify-center gap-2 p-6 text-center text-slate-500 dark:text-slate-400',
+			!showHistoryAction && 'h-full',
 			textClass.control
 		]}
 	>
 		{m.custom_timeline_empty()}
-		{#if (notificationsColumn || userPostsColumn) && runtime.hasNewerStored}
+		{#if (notificationsColumn || userPostsColumn) && hasNewerStored}
 			<button
 				type="button"
 				class="underline"
@@ -213,7 +225,7 @@
 				{m.notifications_load_newer()}
 			</button>
 		{/if}
-		{#if (notificationsColumn || userPostsColumn) && runtime.hasOlderStored}
+		{#if (notificationsColumn || userPostsColumn) && hasOlderStored}
 			<button
 				type="button"
 				class="underline"
@@ -296,4 +308,25 @@
 		</TimelineEventCard>
 	{/each}
 	<div bind:this={olderSentinel} class="h-px" aria-hidden="true"></div>
+{/if}
+
+{#if showHistoryAction}
+	<div class="flex flex-col items-center gap-2 p-3">
+		{#if runtime.historyStatus === 'failed'}
+			<p role="alert" class={['text-center text-rose-600 dark:text-rose-400', textClass.control]}>
+				{m.timeline_history_error()}
+			</p>
+		{/if}
+		<Button
+			variant="outline"
+			class={['h-auto max-w-full whitespace-normal', textClass.control]}
+			disabled={runtime.isLoadingOlder || runtime.historyStatus === 'loading'}
+			aria-busy={runtime.isLoadingOlder || runtime.historyStatus === 'loading'}
+			onclick={onLoadOlderFromRelays}
+		>
+			{runtime.isLoadingOlder || runtime.historyStatus === 'loading'
+				? m.timeline_history_loading()
+				: m.timeline_history_load()}
+		</Button>
+	</div>
 {/if}

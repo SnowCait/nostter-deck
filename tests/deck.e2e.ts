@@ -2507,14 +2507,17 @@ test.describe('nostter deck', () => {
 		const customColumn = columns.first();
 		const timelineScroll = customColumn.getByTestId('timeline-scroll');
 		const scrollToTopTitle = customColumn.getByRole('button', { name: 'Scroll to top' });
+		const loadOlder = customColumn.getByRole('button', { name: 'Load older posts' });
 		await expect(customColumn.locator('article')).toHaveCount(200);
 		await expect(scrollToTopTitle).toBeVisible();
+		await expect(loadOlder).toHaveCount(0);
 
 		await timelineScroll.evaluate((element) => {
 			element.scrollTop = element.scrollHeight;
 			element.dispatchEvent(new Event('scroll'));
 		});
 		await expect(customColumn.getByText('Bulk event 249')).toBeVisible();
+		await expect(loadOlder).toBeEnabled();
 		await expect(customColumn.locator('article')).toHaveCount(200);
 		await expect(customColumn.getByText('Bulk event 000')).toHaveCount(0);
 

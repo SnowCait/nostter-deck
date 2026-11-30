@@ -1,9 +1,9 @@
 import {
 	emptyTimelineRuntime,
-	mergeTimelineEventBatch,
+	orderTimelineEventIds,
 	type TimelineRuntime
 } from './timeline-runtime';
-import { pruneLoadedEvents, trimVisibleEventIds } from './timeline-pagination';
+import { retainVisibleEvents } from './timeline-pagination';
 import type { TimelineEventPhase } from '$lib/nostr/timeline';
 import type * as Nostr from 'nostr-typedef';
 
@@ -16,7 +16,6 @@ type PendingTimelineBatch = {
 	timelineKey: string;
 	events: PendingTimelineEvent[];
 	referencedEvents: Map<string, { sourceId: string; event: Nostr.Event }>;
-	unavailableReferenceEventIds: string[];
 	timeoutId: ReturnType<typeof setTimeout>;
 };
 
@@ -31,6 +30,7 @@ type TimelineEventBatcherOptions = {
 		events: Nostr.Event[]
 	) => Promise<void>;
 	hydrateReferencedEvents: (columnId: string) => Promise<void>;
+	isViewingCache: (columnId: string) => boolean | undefined;
 	batchDelayMs?: number;
 };
 
@@ -43,6 +43,7 @@ export function createTimelineEventBatcher({
 	storeEvent,
 	storeTimelineEvents,
 	hydrateReferencedEvents,
+	isViewingCache,
 	batchDelayMs = timelineEventBatchDelayMs
 }: TimelineEventBatcherOptions) {
 	const pendingBatches = new Map<string, PendingTimelineBatch>();
@@ -70,10 +71,27 @@ export function createTimelineEventBatcher({
 			timelineKey,
 			events: [{ event, phase }],
 			referencedEvents,
-			unavailableReferenceEventIds: [],
 			timeoutId: setTimeout(() => flushPendingBatch(columnId), batchDelayMs)
 		};
 		pendingBatches.set(columnId, nextBatch);
+	}
+
+	function setInitialPreview(columnId: string, events: Nostr.Event[], committed?: boolean) {
+		if (committed) {
+			flushPendingBatch(columnId);
+		}
+		const runtime = getRuntime(columnId);
+		if (!runtime) {
+			return;
+		}
+		const next = { ...runtime, initialPreview: events };
+		setRuntime(columnId, {
+			...next,
+			loadedEventsById: retainVisibleEvents(next, runtime.loadedEventsById)
+		});
+		if (events.length > 0) {
+			void hydrateReferencedEvents(columnId);
+		}
 	}
 
 	function addReferencedEvent(columnId: string, referenceEventId: string, event: Nostr.Event) {
@@ -88,7 +106,10 @@ export function createTimelineEventBatcher({
 		}
 
 		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
-		if (!runtime.visibleEventIds.includes(referenceEventId)) {
+		if (
+			!runtime.visibleEventIds.includes(referenceEventId) &&
+			!runtime.initialPreview?.some(({ id }) => id === referenceEventId)
+		) {
 			return;
 		}
 
@@ -105,19 +126,7 @@ export function createTimelineEventBatcher({
 	}
 
 	function markReferencedEventUnavailable(columnId: string, referenceEventId: string) {
-		const pendingBatch = pendingBatches.get(columnId);
-		if (pendingBatch?.events.some(({ event }) => event.id === referenceEventId)) {
-			if (!pendingBatch.unavailableReferenceEventIds.includes(referenceEventId)) {
-				pendingBatch.unavailableReferenceEventIds.push(referenceEventId);
-			}
-			return;
-		}
-
 		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
-		if (!runtime.visibleEventIds.includes(referenceEventId)) {
-			return;
-		}
-
 		updateRuntime(columnId, {
 			unavailableReferenceEventIds: runtime.unavailableReferenceEventIds.includes(referenceEventId)
 				? runtime.unavailableReferenceEventIds
@@ -131,57 +140,70 @@ export function createTimelineEventBatcher({
 			return;
 		}
 
+		clearTimeout(pendingBatch.timeoutId);
 		pendingBatches.delete(columnId);
 		const events = deduplicatePendingEvents(pendingBatch.events);
-		void storeTimelineEvents(
+		const stored = storeTimelineEvents(
 			columnId,
 			pendingBatch.timelineKey,
 			events.map(({ event }) => event)
 		);
 
-		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
-		if (runtime.timelineKey !== pendingBatch.timelineKey || runtime.hasNewerStored) {
+		if (isViewingCache(columnId)) {
+			// The cached page may have read its snapshot before this batch was stored.
+			void stored.then(() => {
+				if (isViewingCache(columnId) === false) {
+					applyBatch(columnId, pendingBatch, events, false);
+				}
+			});
 			return;
 		}
 
-		const runtimeWithEvents = {
-			...runtime,
-			loadedEventsById: {
-				...runtime.loadedEventsById,
-				...Object.fromEntries(events.map(({ event }) => [event.id, event]))
-			},
-			unavailableReferenceEventIds: [
-				...runtime.unavailableReferenceEventIds,
-				...pendingBatch.unavailableReferenceEventIds.filter(
-					(eventId) => !runtime.unavailableReferenceEventIds.includes(eventId)
-				)
-			]
-		};
-		const nextVisibleEventIds = mergeTimelineEventBatch(
-			runtimeWithEvents,
-			events.flatMap(({ event, phase }) => (phase === 'initial' ? [event.id] : [])),
-			events.flatMap(({ event, phase }) => (phase === 'live' ? [event.id] : []))
-		);
-		const trimmedVisibleEventIds = trimVisibleEventIds(nextVisibleEventIds, 'older');
-		const referencedEvents = [...pendingBatch.referencedEvents.values()].flatMap(
-			({ sourceId, event }) =>
-				trimmedVisibleEventIds.includes(sourceId) ? [[event.id, event] as const] : []
-		);
+		applyBatch(columnId, pendingBatch, events, true);
+	}
 
-		setRuntime(
-			columnId,
-			pruneLoadedEvents({
-				...runtimeWithEvents,
-				visibleEventIds: trimmedVisibleEventIds,
-				loadedEventsById: {
-					...runtimeWithEvents.loadedEventsById,
-					...Object.fromEntries(referencedEvents)
-				},
-				hasOlderStored:
-					runtimeWithEvents.hasOlderStored ||
-					nextVisibleEventIds.length > trimmedVisibleEventIds.length
-			})
+	function applyBatch(
+		columnId: string,
+		pendingBatch: PendingTimelineBatch,
+		events: PendingTimelineEvent[],
+		inArrivalOrder: boolean
+	) {
+		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
+		if (runtime.timelineKey !== pendingBatch.timelineKey) {
+			return;
+		}
+
+		const eventsById = {
+			...runtime.loadedEventsById,
+			...Object.fromEntries(events.map(({ event }) => [event.id, event]))
+		};
+		const { visibleEventIds, livePrefixLength } = orderTimelineEventIds(
+			[
+				...(inArrivalOrder
+					? events.toReversed().flatMap(({ event, phase }) => (phase === 'live' ? [event.id] : []))
+					: []),
+				...runtime.visibleEventIds.slice(0, runtime.livePrefixLength)
+			],
+			[
+				...runtime.visibleEventIds.slice(runtime.livePrefixLength),
+				...events.flatMap(({ event, phase }) =>
+					!inArrivalOrder || phase === 'initial' ? [event.id] : []
+				)
+			],
+			eventsById
 		);
+		for (const { sourceId, event } of pendingBatch.referencedEvents.values()) {
+			if (visibleEventIds.includes(sourceId)) {
+				eventsById[event.id] = event;
+			}
+		}
+
+		setRuntime(columnId, {
+			...runtime,
+			visibleEventIds,
+			livePrefixLength,
+			loadedEventsById: retainVisibleEvents({ ...runtime, visibleEventIds }, eventsById)
+		});
 		void hydrateReferencedEvents(columnId);
 	}
 
@@ -203,6 +225,7 @@ export function createTimelineEventBatcher({
 
 	return {
 		addEvent,
+		setInitialPreview,
 		addReferencedEvent,
 		markReferencedEventUnavailable,
 		cancelPendingBatch,
@@ -212,18 +235,13 @@ export function createTimelineEventBatcher({
 }
 
 export function deduplicatePendingEvents(events: PendingTimelineEvent[]) {
-	const seenEventIds = new Set<string>();
-	const deduplicatedEvents: PendingTimelineEvent[] = [];
-
-	for (let index = events.length - 1; index >= 0; index -= 1) {
-		const pendingEvent = events[index];
-		if (seenEventIds.has(pendingEvent.event.id)) {
+	const byId = new Map<string, PendingTimelineEvent>();
+	for (const entry of events) {
+		if (entry.phase === 'initial' && byId.get(entry.event.id)?.phase === 'live') {
 			continue;
 		}
-
-		seenEventIds.add(pendingEvent.event.id);
-		deduplicatedEvents.push(pendingEvent);
+		byId.delete(entry.event.id);
+		byId.set(entry.event.id, entry);
 	}
-
-	return deduplicatedEvents.reverse();
+	return [...byId.values()];
 }

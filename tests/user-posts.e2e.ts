@@ -60,9 +60,14 @@ test('uses target write relays and persists independent User Posts settings', as
 			Repost
 		)
 	];
+	const filteredReferenceId = 'f'.repeat(64);
+	const filteredRepost = event('4'.repeat(64), target, '', [['e', filteredReferenceId]], Repost);
+	const { promise: waitForPosts, resolve: sendRemainingPosts } = Promise.withResolvers<void>();
+	let sentFilteredRepost = false;
+	let requestedFilteredReference = false;
 	const requests: Array<{ relay: string; pubkey: string }> = [];
 	await page.routeWebSocket(/.*/, (socket) => {
-		socket.onMessage((message) => {
+		socket.onMessage(async (message) => {
 			const [type, id, ...filters] = JSON.parse(String(message)) as [string, string, ...Filter[]];
 			if (type !== 'REQ') {
 				return;
@@ -73,6 +78,9 @@ test('uses target write relays and persists independent User Posts settings', as
 				if (filter.kinds?.includes(RelayList) && filter.authors?.includes(target)) {
 					send(relayList);
 				}
+				if (filter.ids?.includes(filteredReferenceId)) {
+					requestedFilteredReference = true;
+				}
 				if (filter.ids?.includes(referencedId)) {
 					send(referenced);
 				}
@@ -80,6 +88,11 @@ test('uses target write relays and persists independent User Posts settings', as
 					for (const pubkey of filter.authors ?? []) {
 						requests.push({ relay: socket.url(), pubkey });
 						if (pubkey === target && (filter.since ?? 0) <= timestamp) {
+							if (socket.url() === customRelay && !sentFilteredRepost) {
+								sentFilteredRepost = true;
+								send(filteredRepost);
+								await waitForPosts;
+							}
 							for (const post of posts) {
 								send(post);
 							}
@@ -139,7 +152,10 @@ test('uses target write relays and persists independent User Posts settings', as
 	await second.getByLabel('Target user public key').fill(target);
 	await second.getByLabel('Include reposts').uncheck();
 	await second.getByRole('button', { name: 'Save' }).click();
-	await expect.poll(() => requests).toContainEqual({ relay: customRelay, pubkey: target });
+	await expect.poll(() => requestedFilteredReference).toBe(true);
+	await expect(second.getByText('Loading timeline...', { exact: true })).toBeVisible();
+	sendRemainingPosts();
+	expect(requests).toContainEqual({ relay: customRelay, pubkey: target });
 	await expect(second.getByText('Reply from target', { exact: true })).toBeVisible();
 	await expect(second.getByText('Reposted body', { exact: true })).toHaveCount(0);
 

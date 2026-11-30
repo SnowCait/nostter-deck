@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 describe('timeline event batcher', () => {
-	test('deduplicates pending events by keeping the latest occurrence', () => {
+	test('preserves live receipt order when initial results contain a live event', () => {
 		const first = event('1'.repeat(64), 100, { content: 'first' });
 		const second = event('2'.repeat(64), 200);
 		const replacement = event(first.id, 300, { content: 'replacement' });
@@ -49,7 +49,8 @@ describe('timeline event batcher', () => {
 			deduplicatePendingEvents([
 				{ event: first, phase: 'initial' },
 				{ event: second, phase: 'initial' },
-				{ event: replacement, phase: 'live' }
+				{ event: replacement, phase: 'live' },
+				{ event: first, phase: 'initial' }
 			])
 		).toEqual([
 			{ event: second, phase: 'initial' },
@@ -68,6 +69,7 @@ describe('timeline event batcher', () => {
 			getRuntime: store.getRuntime,
 			setRuntime: store.setRuntime,
 			updateRuntime: store.updateRuntime,
+			isViewingCache: () => false,
 			storeEvent: vi.fn(async () => {}),
 			storeTimelineEvents: vi.fn(async (_columnId, _timelineKey, events) => {
 				storedEvents.push(events);
@@ -97,6 +99,7 @@ describe('timeline event batcher', () => {
 			getRuntime: store.getRuntime,
 			setRuntime: store.setRuntime,
 			updateRuntime: store.updateRuntime,
+			isViewingCache: () => false,
 			storeEvent: vi.fn(async () => {}),
 			storeTimelineEvents: vi.fn(async () => {}),
 			hydrateReferencedEvents: vi.fn(async () => {})
@@ -126,6 +129,7 @@ describe('timeline event batcher', () => {
 		});
 		const batcher = createTimelineEventBatcher({
 			...store,
+			isViewingCache: () => false,
 			storeEvent: vi.fn(async () => {}),
 			storeTimelineEvents: vi.fn(async () => {}),
 			hydrateReferencedEvents: vi.fn(async () => {})
@@ -152,6 +156,7 @@ describe('timeline event batcher', () => {
 			getRuntime: store.getRuntime,
 			setRuntime,
 			updateRuntime: store.updateRuntime,
+			isViewingCache: () => false,
 			storeEvent: vi.fn(async () => {}),
 			storeTimelineEvents: vi.fn(async () => {}),
 			hydrateReferencedEvents: vi.fn(async () => {})

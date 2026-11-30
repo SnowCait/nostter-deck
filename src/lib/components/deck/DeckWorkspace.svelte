@@ -158,6 +158,7 @@
 		onCustomTimelineSave={(filters, relays) =>
 			columnDeckController.saveCustomTimelineSettings(column.id, filters, relays)}
 		onLoadOlderTimeline={() => void timelineController.loadOlder(column.id)}
+		onLoadOlderTimelineFromRelays={() => timelineController.loadOlderFromRelays(column.id)}
 		onLoadNewerTimeline={() => void timelineController.loadNewer(column.id)}
 	/>
 {/snippet}
