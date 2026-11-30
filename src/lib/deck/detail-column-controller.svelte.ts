@@ -182,7 +182,7 @@ export function createDetailColumnController({
 					return;
 				}
 				const runtime = profilePostRuntimes[pubkey] ?? emptyTimelineRuntime(pubkey);
-				setProfilePostRuntime(pubkey, { ...runtime, error, isLoading: false });
+				setProfilePostRuntime(pubkey, { ...runtime, error });
 			}
 		});
 	}

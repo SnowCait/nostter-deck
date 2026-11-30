@@ -140,6 +140,22 @@ export function compareEventsByNip01(left: Nostr.Event, right: Nostr.Event) {
 	return left.id.localeCompare(right.id);
 }
 
+export function orderTimelineEventIds(
+	liveIds: string[],
+	historicalIds: string[],
+	eventsById: Record<string, Nostr.Event>,
+	limit = maxVisibleTimelineEvents
+) {
+	const live = new Set(liveIds);
+	const historical = [...new Set(historicalIds)]
+		.filter((id) => !live.has(id))
+		.sort((left, right) => compareEventsByNip01(eventsById[left], eventsById[right]));
+	return {
+		visibleEventIds: [...live, ...historical].slice(0, limit),
+		livePrefixLength: Math.min(live.size, limit)
+	};
+}
+
 export function getReferencedEventId(event: Nostr.Event) {
 	if (event.kind !== Repost && event.kind !== Reaction) {
 		return null;
@@ -156,23 +172,18 @@ export function withInitialPreview(runtime: TimelineRuntime, limit = maxVisibleT
 		...Object.fromEntries(runtime.initialPreview.map((event) => [event.id, event])),
 		...runtime.loadedEventsById
 	};
-	const live = runtime.visibleEventIds.slice(0, runtime.livePrefixLength);
-	const historical = new Set([
-		...runtime.visibleEventIds.slice(runtime.livePrefixLength),
-		...runtime.initialPreview.map((event) => event.id)
-	]);
-	for (const id of live) {
-		historical.delete(id);
-	}
 	return {
 		...runtime,
 		loadedEventsById: eventsById,
-		visibleEventIds: [
-			...live,
-			...[...historical].sort((left, right) =>
-				compareEventsByNip01(eventsById[left], eventsById[right])
-			)
-		].slice(0, limit)
+		...orderTimelineEventIds(
+			runtime.visibleEventIds.slice(0, runtime.livePrefixLength),
+			[
+				...runtime.visibleEventIds.slice(runtime.livePrefixLength),
+				...runtime.initialPreview.map((event) => event.id)
+			],
+			eventsById,
+			limit
+		)
 	};
 }
 

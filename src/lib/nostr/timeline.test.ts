@@ -177,6 +177,7 @@ describe('timeline author sources', () => {
 		]);
 		const earlierPost = event('4', { kind: ShortTextNote, pubkey: first });
 		answer(oldInitial, earlierPost);
+		await vi.waitFor(() => expect(onLoadingChange).toHaveBeenLastCalledWith(false));
 
 		answer(source, followList('2', [second], 101));
 		await vi.waitFor(() => expect(postRequests()).toHaveLength(4));
@@ -191,15 +192,18 @@ describe('timeline author sources', () => {
 		]);
 		const fetchedPost = event('5', { kind: ShortTextNote, pubkey: second });
 		const livePost = event('6', { kind: ShortTextNote, pubkey: second });
-		answer(nextInitial, fetchedPost);
-		await Promise.resolve();
+		expect(onLoadingChange).toHaveBeenLastCalledWith(true);
+		nextInitial.packets.next({ event: fetchedPost });
 		nextLive.packets.next({ event: livePost });
+		expect(onLoadingChange).toHaveBeenLastCalledWith(true);
+		answer(nextInitial);
+		await vi.waitFor(() => expect(onLoadingChange).toHaveBeenLastCalledWith(false));
 		expect(onEvent.mock.calls).toEqual([
 			[earlierPost, { phase: 'initial' }],
-			[fetchedPost, { phase: 'initial' }],
-			[livePost, { phase: 'live' }]
+			[livePost, { phase: 'live' }],
+			[fetchedPost, { phase: 'initial' }]
 		]);
-		expect(onLoadingChange.mock.calls).toEqual([[true], [false]]);
+		expect(onLoadingChange.mock.calls).toEqual([[true], [false], [true], [false]]);
 		expect(requests.filter(({ filters }) => filters[0].kinds?.includes(Contacts))).toEqual([
 			source
 		]);

@@ -187,7 +187,16 @@
 	});
 </script>
 
-{#if runtime.error && runtime.visibleEventIds.length === 0}
+{#if runtime.isLoading && entries.length === 0}
+	<div
+		class={[
+			'flex h-full items-center justify-center p-6 text-center text-slate-500 dark:text-slate-400',
+			textClass.control
+		]}
+	>
+		{m.custom_timeline_loading()}
+	</div>
+{:else if runtime.error && runtime.visibleEventIds.length === 0}
 	<div
 		class={[
 			'flex items-center justify-center p-6 text-center font-semibold text-rose-600 dark:text-rose-400',
@@ -196,15 +205,6 @@
 		]}
 	>
 		{m.custom_timeline_error({ message: runtime.error })}
-	</div>
-{:else if runtime.isLoading && entries.length === 0}
-	<div
-		class={[
-			'flex h-full items-center justify-center p-6 text-center text-slate-500 dark:text-slate-400',
-			textClass.control
-		]}
-	>
-		{m.custom_timeline_loading()}
 	</div>
 {:else if entries.length === 0}
 	<div

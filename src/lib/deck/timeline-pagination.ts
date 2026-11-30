@@ -60,6 +60,7 @@ export function createTimelinePagination({ getRuntime, updateRuntime }: Timeline
 					});
 					if (!page.newerPage) {
 						observe(columnId, timelineKey);
+						void hydrateReferencedEvents(columnId);
 					}
 				})
 			: liveQuery(() =>

@@ -78,6 +78,7 @@ function openTimeline() {
 	return {
 		...pagination,
 		getRuntime: store.getRuntime,
+		setInitialPreview: (events: Nostr.Event[]) => batcher.setInitialPreview('column', events),
 		receive(events: Nostr.Event[], phase: 'live' | 'initial') {
 			for (const post of events) {
 				batcher.addEvent('column', 'key', post, phase);
@@ -102,12 +103,24 @@ describe('shared session event and Deck timeline cache', () => {
 		await vi.waitFor(() =>
 			expect(timeline.getRuntime().visibleEventIds).toEqual(ids.slice(0, 200))
 		);
+		const original = event('preview-reference');
+		const preview = { ...event('preview', 400), kind: Repost, tags: [['e', original.id]] };
+		await storeEvent(original);
+		timeline.setInitialPreview([preview]);
+		await vi.waitFor(() =>
+			expect(timeline.getRuntime().loadedEventsById[original.id]).toEqual(original)
+		);
+
 		await timeline.loadOlder('column');
 		await vi.waitFor(() => expect(timeline.getRuntime().visibleEventIds).toEqual(ids.slice(100)));
+		expect(timeline.getRuntime().loadedEventsById[original.id]).toBeUndefined();
 		timeline.loadNewer('column');
-		await vi.waitFor(() =>
-			expect(timeline.getRuntime().visibleEventIds).toEqual(ids.slice(0, 200))
-		);
+		await vi.waitFor(() => {
+			expect(timeline.getRuntime().visibleEventIds).toEqual(ids.slice(0, 200));
+			expect(timeline.getRuntime().loadedEventsById[original.id]).toEqual(original);
+		});
+		timeline.setInitialPreview([]);
+		expect(timeline.getRuntime().loadedEventsById[original.id]).toBeUndefined();
 
 		const future = event('future', 600);
 		const backdated = event('backdated', 5);

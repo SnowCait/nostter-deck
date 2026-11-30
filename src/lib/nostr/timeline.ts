@@ -211,6 +211,7 @@ export function startCustomTimelineSubscription({
 	}
 
 	function restartInitialRequest() {
+		setLoading(true);
 		initialRequest?.unsubscribe();
 		const work = new Subscription();
 		initialRequest = work;
@@ -255,7 +256,6 @@ export function startCustomTimelineSubscription({
 			},
 			onInitialPreview &&
 				((events) => {
-					setLoading(false);
 					onInitialPreview(events);
 					for (const event of events) {
 						requestTimelineEventDetails(event);
@@ -494,7 +494,6 @@ export function startCustomTimelineSubscription({
 		}
 	}
 
-	setLoading(true);
 	const finishSetup = trackSourceResolution();
 	startTimelineFilters(directFilters);
 	for (const { address, filters } of sources.values()) {
@@ -517,7 +516,6 @@ export function startCustomTimelineSubscription({
 	}
 
 	function handleTimelineEvent(event: Nostr.Event, phase: TimelineEventPhase) {
-		setLoading(false);
 		if (phase === 'live' && liveIds.size === 1 && historicalIds.size === 0) {
 			onError(null);
 		}
