@@ -125,6 +125,7 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 	await load.click();
 	await expect(column.getByText(older.content, { exact: true })).toBeVisible();
 	await load.click();
+	await expect.poll(() => historyFilters.length).toBe(5);
 	await expect(column.getByRole('button', { name: /older posts/ })).toHaveCount(0);
 	expect(historyFilters).toEqual(
 		[boundary, boundary, boundary, boundary - 1, boundary - 1].map((until) => ({

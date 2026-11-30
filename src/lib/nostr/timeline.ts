@@ -415,7 +415,6 @@ export function startCustomTimelineSubscription({
 					onReferencedEvent(referenceEvent.id, event);
 					requestProfiles([event.pubkey], profileRelayUrls);
 				},
-				error: () => onReferencedEventUnavailable(referenceEvent.id),
 				complete: () => {
 					if (remaining > 0) {
 						onReferencedEventUnavailable(referenceEvent.id);

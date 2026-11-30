@@ -117,7 +117,7 @@
 	const hasNewerStored = $derived(runtime.newerPage !== undefined);
 	const showHistoryAction = $derived(
 		runtime.historyStatus === 'loading' ||
-			(!hasOlderStored && !runtime.isLoadingOlder && runtime.historyStatus !== 'unavailable')
+			(!hasOlderStored && runtime.historyStatus !== 'unavailable')
 	);
 	const entries = $derived.by(() => {
 		if (userPostsColumn) {
@@ -319,11 +319,11 @@
 		<Button
 			variant="outline"
 			class={['h-auto max-w-full whitespace-normal', textClass.control]}
-			disabled={runtime.historyStatus === 'loading'}
-			aria-busy={runtime.historyStatus === 'loading'}
+			disabled={runtime.isLoadingOlder || runtime.historyStatus === 'loading'}
+			aria-busy={runtime.isLoadingOlder || runtime.historyStatus === 'loading'}
 			onclick={onLoadOlderFromRelays}
 		>
-			{runtime.historyStatus === 'loading'
+			{runtime.isLoadingOlder || runtime.historyStatus === 'loading'
 				? m.timeline_history_loading()
 				: m.timeline_history_load()}
 		</Button>
