@@ -1879,7 +1879,7 @@ test.describe('nostter deck', () => {
 
 		const sensitiveColumn = deckColumns(page).first();
 		const warning = sensitiveColumn.getByTestId('content-warning');
-		await expect(warning).toContainText('Sensitive content');
+		await expect(warning).toContainText('Hidden content');
 		await expect(warning).toContainText('Graphic imagery');
 		await expect(sensitiveColumn.getByText('Sensitive timeline body')).toHaveCount(0);
 		await expect(sensitiveColumn.getByText('#hidden-sensitive-tag')).toHaveCount(0);
