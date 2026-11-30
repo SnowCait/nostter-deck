@@ -446,6 +446,7 @@
 			</label>
 			<input
 				id="website-url"
+				aria-describedby="website-embedding-notice"
 				class={[
 					'h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-slate-950 transition outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-50 dark:focus:border-sky-400 dark:focus:ring-sky-950',
 					textClass.control
@@ -454,6 +455,12 @@
 				placeholder="https://example.com"
 				bind:value={websiteUrl}
 			/>
+			<p
+				id="website-embedding-notice"
+				class={['mt-1 text-slate-500 dark:text-slate-400', textClass.meta]}
+			>
+				{m.website_embedding_notice()}
+			</p>
 		{/if}
 
 		<div class="mt-5 flex justify-end gap-3">

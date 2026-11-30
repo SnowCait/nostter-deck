@@ -172,6 +172,7 @@ The existing default title behavior for Custom Timeline and Website columns rema
 
 - Display a user-specified website within a column.
 - Only HTTPS URLs are accepted. If the input omits a URL scheme, prepend HTTPS.
+- Websites that restrict embedding through their security policies may not be displayed within a column, even if the URL is valid.
 - When no custom title is set, display the URL's hostname.
 
 ### 3.8 Timeline Author Sources

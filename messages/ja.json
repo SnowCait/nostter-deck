@@ -141,6 +141,7 @@
 	"column_width_standard": "標準",
 	"column_width_wide": "広い",
 	"website_url": "Web サイト URL",
+	"website_embedding_notice": "Web サイトによっては、埋め込み表示が制限されている場合があります。",
 	"following_target": "npub または nprofile",
 	"search_query": "検索語",
 	"channel_target": "チャンネル ID",
