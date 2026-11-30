@@ -5,7 +5,8 @@ import {
 	emptyTimelineRuntime,
 	getReferencedEventId,
 	getTimelineRequest,
-	timelineRuntimeToPosts
+	timelineRuntimeToPosts,
+	withInitialPreview
 } from './timeline-runtime';
 
 function event(
@@ -25,6 +26,25 @@ function event(
 }
 
 describe('timeline runtime', () => {
+	test('replaces preview posts while preserving live and previously confirmed posts', () => {
+		const live = event('1', 30);
+		const confirmed = event('2', 10);
+		const evicted = event('3', 20);
+		const newer = event('4', 25);
+		const runtime = {
+			...emptyTimelineRuntime(),
+			livePrefixLength: 1,
+			visibleEventIds: [live.id, confirmed.id],
+			loadedEventsById: { [live.id]: live, [confirmed.id]: confirmed }
+		};
+		const preview = (events: Nostr.Event[]) =>
+			withInitialPreview({ ...runtime, initialPreview: events }).visibleEventIds;
+
+		expect(preview([live, evicted])).toEqual([live.id, evicted.id, confirmed.id]);
+		expect(preview([live, newer])).toEqual([live.id, newer.id, confirmed.id]);
+		expect(preview([])).toEqual([live.id, confirmed.id]);
+	});
+
 	test('uses the last e tag as a reaction reference', () => {
 		const reaction = event('7'.repeat(64), 100, {
 			kind: Reaction,

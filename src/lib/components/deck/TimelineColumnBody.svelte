@@ -2,7 +2,7 @@
 	import { m } from '$lib/paraglide/messages.js';
 	import type { Post } from '$lib/features/posts/types';
 	import type { SharePostResult } from '$lib/features/posts/application/post-share-controller.svelte';
-	import type { TimelineRuntime } from '$lib/deck/timeline-runtime';
+	import { withInitialPreview, type TimelineRuntime } from '$lib/deck/timeline-runtime';
 	import type { FontSizeTextClasses } from '$lib/font-size';
 	import type {
 		CustomEmojiReactionCandidate,
@@ -64,7 +64,7 @@
 	};
 
 	const {
-		runtime,
+		runtime: confirmedRuntime,
 		column,
 		isColumnActive,
 		isLoggedIn,
@@ -104,6 +104,7 @@
 		onOpenThread,
 		onOpenHashtag
 	}: Props = $props();
+	const runtime = $derived(withInitialPreview(confirmedRuntime));
 	let newerSentinel: HTMLDivElement | undefined = $state();
 	let olderSentinel: HTMLDivElement | undefined = $state();
 

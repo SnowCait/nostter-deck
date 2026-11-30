@@ -24,6 +24,7 @@ type TimelineSubscriptionManagerOptions = {
 	setRuntime: (columnId: string, runtime: TimelineRuntime) => void;
 	updateRuntime: (columnId: string, patch: Partial<TimelineRuntime>) => void;
 	removeRuntime: (columnId: string) => void;
+	onInitialPreview: (columnId: string, events: Nostr.Event[], committed?: boolean) => void;
 	cancelPendingBatch: (columnId: string) => void;
 	onEvent: (
 		columnId: string,
@@ -42,6 +43,7 @@ export function createTimelineSubscriptionManager({
 	setRuntime,
 	updateRuntime,
 	removeRuntime,
+	onInitialPreview,
 	cancelPendingBatch,
 	onEvent,
 	onReferencedEvent,
@@ -86,6 +88,8 @@ export function createTimelineSubscriptionManager({
 				}),
 				filters: target.filters,
 				relays: target.relays,
+				onInitialPreview: (events, committed) =>
+					onInitialPreview(target.columnId, events, committed),
 				onEvent: (event, { phase }) => onEvent(target.columnId, target.signature, event, phase),
 				onReferencedEvent: (referenceEventId, event) =>
 					onReferencedEvent(target.columnId, referenceEventId, event),

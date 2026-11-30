@@ -77,6 +77,24 @@ export function createTimelineEventBatcher({
 		pendingBatches.set(columnId, nextBatch);
 	}
 
+	function setInitialPreview(columnId: string, events: Nostr.Event[], committed?: boolean) {
+		if (committed) {
+			flushPendingBatch(columnId);
+		}
+		const runtime = getRuntime(columnId);
+		if (!runtime) {
+			return;
+		}
+		const next = { ...runtime, initialPreview: events };
+		setRuntime(columnId, {
+			...next,
+			loadedEventsById: retainVisibleEvents(next, runtime.loadedEventsById)
+		});
+		if (events.length > 0) {
+			void hydrateReferencedEvents(columnId);
+		}
+	}
+
 	function addReferencedEvent(columnId: string, referenceEventId: string, event: Nostr.Event) {
 		void storeEvent(event);
 		const pendingBatch = pendingBatches.get(columnId);
@@ -89,7 +107,10 @@ export function createTimelineEventBatcher({
 		}
 
 		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
-		if (!runtime.visibleEventIds.includes(referenceEventId)) {
+		if (
+			!runtime.visibleEventIds.includes(referenceEventId) &&
+			!runtime.initialPreview?.some(({ id }) => id === referenceEventId)
+		) {
 			return;
 		}
 
@@ -120,6 +141,7 @@ export function createTimelineEventBatcher({
 			return;
 		}
 
+		clearTimeout(pendingBatch.timeoutId);
 		pendingBatches.delete(columnId);
 		const events = deduplicatePendingEvents(pendingBatch.events);
 		void storeTimelineEvents(
@@ -188,6 +210,7 @@ export function createTimelineEventBatcher({
 
 	return {
 		addEvent,
+		setInitialPreview,
 		addReferencedEvent,
 		markReferencedEventUnavailable,
 		cancelPendingBatch,

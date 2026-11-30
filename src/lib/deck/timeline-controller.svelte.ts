@@ -52,6 +52,7 @@ export function createTimelineController({
 		updateRuntime,
 		removeRuntime,
 		cancelPendingBatch: eventBatcher.cancelPendingBatch,
+		onInitialPreview: eventBatcher.setInitialPreview,
 		onEvent: eventBatcher.addEvent,
 		onReferencedEvent: eventBatcher.addReferencedEvent,
 		onReferencedEventUnavailable: eventBatcher.markReferencedEventUnavailable

@@ -73,6 +73,7 @@ function addressableList(id: string, authors: string[], createdAt = 100) {
 
 function start(filters: NostrFilter[], relays = [relay]) {
 	const onEvent = vi.fn();
+	const onInitialPreview = vi.fn();
 	const onLoadingChange = vi.fn();
 	const onHistoryChange = vi.fn();
 	const onError = vi.fn();
@@ -80,6 +81,7 @@ function start(filters: NostrFilter[], relays = [relay]) {
 		filters,
 		relays: { type: 'custom', urls: relays },
 		onEvent,
+		onInitialPreview,
 		onLoadingChange,
 		onHistoryChange,
 		onReferencedEvent: vi.fn(),
@@ -87,7 +89,7 @@ function start(filters: NostrFilter[], relays = [relay]) {
 		onError
 	});
 	stops.push(subscription.stop);
-	return { ...subscription, onEvent, onLoadingChange, onHistoryChange, onError };
+	return { ...subscription, onEvent, onInitialPreview, onLoadingChange, onHistoryChange, onError };
 }
 
 function postRequests() {
@@ -179,7 +181,7 @@ describe('timeline author sources', () => {
 		answer(source, followList('2', [second], 101));
 		await vi.waitFor(() => expect(postRequests()).toHaveLength(4));
 		expect(oldLive.closed).toBe(true);
-		const [, , nextInitial, nextLive] = postRequests();
+		const [, , nextLive, nextInitial] = postRequests();
 		const boundary = oldInitial.filters[0].until;
 		expect(nextInitial.filters).toEqual([
 			{ kinds: [ShortTextNote], authors: [second, owner], limit: 20, until: boundary }
@@ -316,14 +318,16 @@ describe('timeline author sources', () => {
 			listFilter,
 			{ ...listFilter, '#t': ['favorites'] }
 		]);
-		await vi.waitFor(() => expect(postRequests()).toHaveLength(4));
-		const initial = postRequests().find(({ strategy }) => strategy === 'backward')!;
-		expect(initial.filters).toHaveLength(4);
+		const directInitial = postRequests().find(({ strategy }) => strategy === 'backward')!;
+		expect(directInitial.filters).toHaveLength(1);
+		await vi.waitFor(() => expect(postRequests().at(-1)?.filters).toHaveLength(4));
+		const initial = postRequests().at(-1)!;
+		expect(directInitial.closed).toBe(true);
 		const live = postRequests().filter(({ strategy }) => strategy === 'forward');
 		const listLive = live.find(({ filters }) => filters[0].authors?.includes(second))!;
 
 		await cache.putCachedLatestEvent(addressableList('3', [], 101));
-		await vi.waitFor(() => expect(postRequests()).toHaveLength(5));
+		await vi.waitFor(() => expect(postRequests()).toHaveLength(7));
 		expect(initial.closed).toBe(true);
 		expect(listLive.closed).toBe(true);
 		expect(live.filter((request) => request !== listLive).every(({ closed }) => !closed)).toBe(
@@ -427,7 +431,7 @@ describe('timeline history', () => {
 
 	test('caps each combined backward page in event order and advances only to adopted events', async () => {
 		const filters = [{ kinds: [ShortTextNote] }, { kinds: [ShortTextNote], authors: [first] }];
-		const { loadOlder, onEvent, onHistoryChange } = start(filters, [
+		const { loadOlder, onEvent, onHistoryChange, onInitialPreview } = start(filters, [
 			relay,
 			'wss://second.example/'
 		]);
@@ -452,22 +456,43 @@ describe('timeline history', () => {
 			[livePost, { phase: 'live' }],
 			[initialPosts[0], { phase: 'live' }]
 		]);
-		finishHistory(initial, ...initialPosts.toReversed());
+		const storePage = vi.fn<(events: Nostr.Event[]) => Promise<void>>(async () => {});
+		initial.packets.next({ event: initialPosts[24] });
+		await vi.waitFor(() =>
+			expect(onInitialPreview).toHaveBeenLastCalledWith([initialPosts[0], initialPosts[24]])
+		);
+		for (const post of initialPosts.slice(1, 24).toReversed()) {
+			initial.packets.next({ event: post });
+		}
+		await vi.waitFor(() =>
+			expect(onInitialPreview).toHaveBeenLastCalledWith(initialPosts.slice(0, 20))
+		);
+		expect(onEvent).toHaveBeenCalledTimes(2);
+		loadOlder(100, storePage);
+		expect(postRequests()).toHaveLength(2);
+
+		finishHistory(initial);
 		await vi.waitFor(() => expect(onHistoryChange).toHaveBeenLastCalledWith('ready'));
 		expect(onEvent.mock.calls.slice(2).map(([event]) => event)).toEqual(
 			initialPosts.slice(0, 20).filter((event) => event !== initialPosts[0])
 		);
 
-		const storePage = vi.fn<(events: Nostr.Event[]) => Promise<void>>(async () => {});
+		expect(onInitialPreview).toHaveBeenLastCalledWith([], true);
 		loadOlder(100, storePage);
 		const history = postRequests().at(-1)!;
 		expect(history.filters).toEqual(
 			filters.map((filter) => ({ ...filter, until: boundary - 9, limit: 100 }))
 		);
 		const olderPosts = posts(125, boundary - 10, 100);
-		finishHistory(history, ...olderPosts.toReversed(), olderPosts[0]);
+		finishHistory(history, ...olderPosts.toReversed(), olderPosts[0], initialPosts[24]);
 		await vi.waitFor(() => expect(onHistoryChange).toHaveBeenLastCalledWith('ready'));
-		expect(storePage.mock.calls[0][0]).toEqual(olderPosts.slice(0, 100));
+		expect(storePage.mock.calls[0][0]).toEqual(
+			[...olderPosts.slice(0, 100), initialPosts[24]]
+				.sort(
+					(left, right) => right.created_at - left.created_at || left.id.localeCompare(right.id)
+				)
+				.slice(0, 100)
+		);
 		loadOlder(100, storePage);
 		expect(
 			postRequests()

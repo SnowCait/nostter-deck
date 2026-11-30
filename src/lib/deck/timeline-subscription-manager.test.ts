@@ -18,6 +18,7 @@ describe('timeline subscription manager', () => {
 		const starts: string[] = [];
 		const stops: string[] = [];
 		const manager = createTimelineSubscriptionManager({
+			onInitialPreview: vi.fn(),
 			observeCache: () => () => {},
 			startSubscription: ({ onLoadingChange }) => {
 				const subscriptionId = `subscription-${starts.length + 1}`;
@@ -51,6 +52,7 @@ describe('timeline subscription manager', () => {
 		const removeRuntime = vi.fn();
 		const cancelPendingBatch = vi.fn();
 		const manager = createTimelineSubscriptionManager({
+			onInitialPreview: vi.fn(),
 			observeCache: (_columnId, timelineKey) => () => stoppedCacheViews.push(timelineKey),
 			startSubscription: () => {
 				startCount += 1;
@@ -89,6 +91,7 @@ describe('timeline subscription manager', () => {
 		const stoppedCacheViews: string[] = [];
 		let startCount = 0;
 		const manager = createTimelineSubscriptionManager({
+			onInitialPreview: vi.fn(),
 			observeCache: (columnId) => () => stoppedCacheViews.push(columnId),
 			startSubscription: () => {
 				startCount += 1;

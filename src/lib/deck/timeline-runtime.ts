@@ -19,6 +19,7 @@ export type TimelineRuntime = {
 	getAdditionalReferenceTags?: (event: Nostr.Event) => string[][];
 	visibleEventIds: string[];
 	livePrefixLength: number;
+	initialPreview?: Nostr.Event[];
 	loadedEventsById: Record<string, Nostr.Event>;
 	unavailableReferenceEventIds: string[];
 	olderPage?: TimelineCursor | 'latest';
@@ -145,6 +146,34 @@ export function getReferencedEventId(event: Nostr.Event) {
 	}
 
 	return getLastEventTag(event)?.[1] ?? null;
+}
+
+export function withInitialPreview(runtime: TimelineRuntime, limit = maxVisibleTimelineEvents) {
+	if (!runtime.initialPreview?.length || runtime.newerPage) {
+		return runtime;
+	}
+	const eventsById = {
+		...Object.fromEntries(runtime.initialPreview.map((event) => [event.id, event])),
+		...runtime.loadedEventsById
+	};
+	const live = runtime.visibleEventIds.slice(0, runtime.livePrefixLength);
+	const historical = new Set([
+		...runtime.visibleEventIds.slice(runtime.livePrefixLength),
+		...runtime.initialPreview.map((event) => event.id)
+	]);
+	for (const id of live) {
+		historical.delete(id);
+	}
+	return {
+		...runtime,
+		loadedEventsById: eventsById,
+		visibleEventIds: [
+			...live,
+			...[...historical].sort((left, right) =>
+				compareEventsByNip01(eventsById[left], eventsById[right])
+			)
+		].slice(0, limit)
+	};
 }
 
 export function timelineRuntimeToPosts(

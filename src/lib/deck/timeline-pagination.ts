@@ -150,11 +150,13 @@ export function createTimelinePagination({ getRuntime, updateRuntime }: Timeline
 			return;
 		}
 		const missing = new Set(
-			runtime.visibleEventIds.flatMap((id) =>
-				getTimelineReferenceIds(
-					runtime.loadedEventsById[id],
-					runtime.getAdditionalReferenceTags
-				).filter((id) => !runtime.loadedEventsById[id])
+			[
+				...runtime.visibleEventIds.map((id) => runtime.loadedEventsById[id]),
+				...(runtime.initialPreview ?? [])
+			].flatMap((event) =>
+				getTimelineReferenceIds(event, runtime.getAdditionalReferenceTags).filter(
+					(id) => !runtime.loadedEventsById[id]
+				)
 			)
 		);
 		if (missing.size === 0) {
@@ -201,15 +203,18 @@ function getTimelineReferenceIds(
 }
 
 export function retainVisibleEvents(
-	runtime: Pick<TimelineRuntime, 'visibleEventIds' | 'getAdditionalReferenceTags'>,
+	runtime: Pick<
+		TimelineRuntime,
+		'visibleEventIds' | 'getAdditionalReferenceTags' | 'initialPreview'
+	>,
 	eventsById: Record<string, Nostr.Event>
 ) {
 	const retainedIds = new Set(runtime.visibleEventIds);
-	for (const id of runtime.visibleEventIds) {
-		for (const referenceId of getTimelineReferenceIds(
-			eventsById[id],
-			runtime.getAdditionalReferenceTags
-		)) {
+	for (const event of [
+		...runtime.visibleEventIds.map((id) => eventsById[id]),
+		...(runtime.initialPreview ?? [])
+	]) {
+		for (const referenceId of getTimelineReferenceIds(event, runtime.getAdditionalReferenceTags)) {
 			retainedIds.add(referenceId);
 		}
 	}

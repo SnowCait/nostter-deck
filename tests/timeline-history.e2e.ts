@@ -38,6 +38,8 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 	const { promise: waitForFirstResponse, resolve: finishFirstRequest } =
 		Promise.withResolvers<void>();
 
+	const { promise: waitForInitialEose, resolve: finishInitial } = Promise.withResolvers<void>();
+
 	await page.addInitScript(() => {
 		window.__NOSTTER_DECK_SKIP_NOSTR_VERIFY__ = true;
 	});
@@ -66,6 +68,7 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 					sendLive = () => send(live);
 				} else if (filter.until > boundary) {
 					send(initial);
+					await waitForInitialEose;
 				} else {
 					historyFilters.push(filter);
 					switch (historyFilters.length) {
@@ -105,6 +108,8 @@ test('loads older posts on demand, retries a failed request, and keeps receiving
 	const column = deckColumns(page).first();
 	const load = column.getByRole('button', { name: 'Load older posts' });
 	await expect(column.getByText(initial.content)).toBeVisible();
+	await expect(load).toHaveCount(0);
+	finishInitial();
 	await expect(load).toBeEnabled();
 	expect(historyFilters).toHaveLength(0);
 
