@@ -212,7 +212,7 @@ jobs:
               exit 1
             fi
             local file=${files[0]}
-            if ! tr -d '\r\n' < "$file.sig" | base64 --decode > "$signature" ||
+            if ! base64 --decode < "$file.sig" > "$signature" ||
                ! minisign -Vm "$file" -p "$public_key" -x "$signature" -q; then
               echo "Updater signature verification failed for $platform." >&2
               exit 1
@@ -220,7 +220,7 @@ jobs:
             jq -n --arg platform "$platform" \
               --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/${file##*/}" \
               --rawfile signature "$file.sig" \
-              '{($platform): {url: $url, signature: ($signature | rtrimstr("\n") | rtrimstr("\r"))}}'
+              '{($platform): {url: $url, signature: $signature}}'
           }
           {
             update_entry windows-x86_64 packages/nostter-deck-windows-x64-nsis exe
