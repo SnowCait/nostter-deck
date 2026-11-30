@@ -261,5 +261,11 @@
 	"keyboard_shortcut_publish_post": "投稿を送信",
 	"keyboard_shortcut_close_detail": "詳細または投稿欄を閉じる",
 	"keyboard_shortcut_show_shortcuts": "ショートカット一覧を表示",
-	"verified": "認証済み"
+	"verified": "認証済み",
+	"desktop_update_title": "アップデートがあります",
+	"desktop_update_description": "バージョン {version} をインストールして、アプリを再起動しますか？",
+	"desktop_update_later": "あとで",
+	"desktop_update_install": "アップデートする",
+	"desktop_update_installing": "アップデート中…",
+	"desktop_update_error": "アップデートを完了できませんでした。"
 }

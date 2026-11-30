@@ -3,6 +3,7 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import AddColumnDialog from '$lib/components/deck/AddColumnDialog.svelte';
 	import ComposePanel from '$lib/features/composer/presentation/ComposePanel.svelte';
+	import DesktopUpdateDialog from '$lib/features/desktop-updates/presentation/DesktopUpdateDialog.svelte';
 	import DeckWorkspace from '$lib/components/deck/DeckWorkspace.svelte';
 	import KeyboardShortcutsDialog from '$lib/components/deck/KeyboardShortcutsDialog.svelte';
 	import Sidebar from '$lib/components/deck/Sidebar.svelte';
@@ -370,3 +371,5 @@
 />
 
 <KeyboardShortcutsDialog bind:isOpen={isKeyboardShortcutsDialogOpen} {textClass} />
+
+<DesktopUpdateDialog {textClass} />
