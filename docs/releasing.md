@@ -62,6 +62,12 @@ Deploy the web application to GitHub Pages and distribute native application pac
 
 Generate release notes automatically from the included pull requests.
 
+### Desktop Updates
+
+Keep the updater signing key in the restricted `TAURI_SIGNING_PRIVATE_KEY` Actions secret and maintain a secure backup. The public key embedded in the app must match the signing key used by release builds. Plan any key rotation to preserve the update path for installed versions.
+
+Publish `latest.json`, the signed update payloads, and their signatures alongside the desktop installers. The manifest must identify the same release version as the packages and point to assets on that release tag. Include the Windows NSIS installer, both macOS application archives, and the Linux DEB package as update payloads.
+
 ### Third-Party Licenses
 
 Include the required license texts, copyright notices, and attribution notices for distributed third-party software and assets in web and native distributions.

@@ -161,6 +161,9 @@ jobs:
     uses: ./.github/workflows/native-build.yml
     with:
       commit-sha: ${{ needs.update-version.outputs.commit-sha }}
+      sign-updates: true
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
   prepare-release:
     needs: [plan, update-version, web-build, native-build]
@@ -183,6 +186,32 @@ jobs:
             --name nostter-deck-macos-arm64-dmg \
             --name nostter-deck-macos-x64-dmg \
             --name nostter-deck-linux-x64-deb
+      - name: Generate updater manifest
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.plan.outputs.release-version }}
+          RELEASE_TAG: ${{ needs.plan.outputs.release-tag }}
+        run: |
+          shopt -s nullglob
+          update_entry() {
+            local platform=$1 directory=$2 extension=$3
+            local files=("$directory"/*."$extension")
+            if [[ ${#files[@]} != 1 || ! -s "${files[0]}" || ! -s "${files[0]}.sig" ]]; then
+              echo "Missing or ambiguous updater package or signature for $platform." >&2
+              exit 1
+            fi
+            local file=${files[0]}
+            jq -n --arg platform "$platform" \
+              --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/${file##*/}" \
+              --rawfile signature "$file.sig" \
+              '{($platform): {url: $url, signature: ($signature | rtrimstr("\n") | rtrimstr("\r"))}}'
+          }
+          {
+            update_entry windows-x86_64 packages/nostter-deck-windows-x64-nsis exe
+            update_entry darwin-aarch64 packages/nostter-deck-macos-arm64-dmg app.tar.gz
+            update_entry darwin-x86_64 packages/nostter-deck-macos-x64-dmg app.tar.gz
+            update_entry linux-x86_64 packages/nostter-deck-linux-x64-deb deb
+          } | jq -es --arg version "$RELEASE_VERSION" '{version: $version, platforms: add}' > latest.json
       - *check-drafts
       - name: Create draft release
         id: draft
@@ -208,6 +237,8 @@ jobs:
             packages/nostter-deck-macos-arm64-dmg/*.dmg \
             packages/nostter-deck-macos-x64-dmg/*.dmg \
             packages/nostter-deck-linux-x64-deb/*.deb \
+            packages/nostter-deck-macos-{arm64,x64}-dmg/*.app.tar.gz \
+            packages/nostter-deck-*/*.sig latest.json \
             --draft --target "$RELEASE_SHA" --generate-notes "${notes[@]}"
           release_id=$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)
           echo "release-id=$release_id" >> "$GITHUB_OUTPUT"

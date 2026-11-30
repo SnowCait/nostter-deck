@@ -261,5 +261,11 @@
 	"keyboard_shortcut_publish_post": "Publish post",
 	"keyboard_shortcut_close_detail": "Close details or composer",
 	"keyboard_shortcut_show_shortcuts": "Show keyboard shortcuts",
-	"verified": "Verified"
+	"verified": "Verified",
+	"desktop_update_title": "Update available",
+	"desktop_update_description": "Version {version} is available. Install it and restart the app?",
+	"desktop_update_later": "Later",
+	"desktop_update_install": "Install update",
+	"desktop_update_installing": "Installing update…",
+	"desktop_update_error": "The update could not be completed."
 }
