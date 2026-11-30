@@ -141,6 +141,7 @@
 	"column_width_standard": "Standard",
 	"column_width_wide": "Wide",
 	"website_url": "Website URL",
+	"website_embedding_notice": "Some websites may restrict embedded display.",
 	"following_target": "npub or nprofile",
 	"search_query": "Search query",
 	"channel_target": "Channel ID",
