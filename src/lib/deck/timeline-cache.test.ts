@@ -66,7 +66,7 @@ function openTimeline() {
 	const batcher = createTimelineEventBatcher({
 		...store,
 		storeEvent,
-		storeTimelineEvents,
+		storeTimelineEvents: (...args) => storeTimelineEvents(...args),
 		hydrateReferencedEvents: pagination.hydrateReferencedEvents,
 		isViewingCache: pagination.isViewingCache
 	});
@@ -128,6 +128,68 @@ describe('shared session event and Deck timeline cache', () => {
 		await vi.waitFor(() =>
 			expect(timeline.getRuntime().visibleEventIds.slice(0, 2)).toEqual([backdated.id, future.id])
 		);
+	});
+
+	test('shows events written during the return to the latest page', async () => {
+		const timeline = openTimeline();
+		const posts = Array.from({ length: 201 }, (_, index) => event(`post-${index}`, 300 - index));
+		timeline.receive(posts, 'initial');
+		await vi.waitFor(() => expect(timeline.getRuntime().olderPage).toBeDefined());
+		await timeline.loadOlder('column');
+		await vi.waitFor(() => expect(timeline.getRuntime().newerPage).toBeDefined());
+
+		let pageRead = false;
+		const finishRead = Promise.withResolvers<void>();
+		onTestFinished(() => finishRead.resolve());
+		const read = cache.readTimelineCache;
+		vi.spyOn(cache, 'readTimelineCache').mockImplementationOnce(async (query) => {
+			const page = await read(query);
+			pageRead = true;
+			await finishRead.promise;
+			return page;
+		});
+
+		timeline.loadNewer('column');
+		await vi.waitFor(() => expect(pageRead).toBe(true));
+		// Hold the real write transaction open until the read snapshot has been displayed.
+		const finishWrite = Promise.withResolvers<void>();
+		onTestFinished(() => finishWrite.resolve());
+		const write = cache.storeTimelineEvents;
+		vi.spyOn(cache, 'storeTimelineEvents').mockImplementation((...args) =>
+			sessionCacheDb.transaction('rw', ['events', 'timelineEvents'], async () => {
+				await Dexie.waitFor(finishWrite.promise);
+				await write(...args);
+			})
+		);
+
+		const live = event('return-live', 320);
+		const initial = event('return-initial', 330);
+		timeline.receive([live], 'live');
+		timeline.receive([initial], 'initial');
+		finishRead.resolve();
+		await vi.waitFor(() => expect(timeline.isViewingCache('column')).toBe(false));
+		expect(timeline.getRuntime().visibleEventIds).toEqual(posts.slice(0, 200).map(({ id }) => id));
+
+		const next = event('next-live', 315);
+		const last = event('last-live', 310);
+		timeline.receive([next, last], 'live');
+		finishWrite.resolve();
+
+		await vi.waitFor(async () => {
+			const entries = await loadTimelineEntries('column', 'key', 2);
+			expect(entries.map(({ eventId }) => eventId)).toEqual([initial.id, live.id]);
+		});
+		await vi.waitFor(() => {
+			expect(timeline.getRuntime().newerPage).toBeUndefined();
+			expect(timeline.getRuntime().olderPage).toBe('latest');
+			expect(timeline.getRuntime().visibleEventIds).toEqual([
+				last.id,
+				next.id,
+				initial.id,
+				live.id,
+				...posts.slice(0, 196).map(({ id }) => id)
+			]);
+		});
 	});
 
 	test('keeps all cached posts reachable when initial and live posts arrive during paging', async () => {

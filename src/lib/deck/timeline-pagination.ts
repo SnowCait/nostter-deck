@@ -181,7 +181,10 @@ export function createTimelinePagination({ getRuntime, updateRuntime }: Timeline
 		loadNewer,
 		showOlderRelayPage,
 		hydrateReferencedEvents,
-		isViewingCache: (columnId: string) => observers.get(columnId)?.head !== undefined
+		isViewingCache(columnId: string) {
+			const observer = observers.get(columnId);
+			return observer && observer.head !== undefined;
+		}
 	};
 }
 

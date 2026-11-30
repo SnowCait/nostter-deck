@@ -1,7 +1,7 @@
 import { getLastEventTag } from '$lib/nostr/posts';
 import { ChannelMessage, Reaction, Repost, ShortTextNote } from 'nostr-tools/kinds';
 import type * as Nostr from 'nostr-typedef';
-import type { Column, ColumnConfig, TimelineColumnConfig } from './types';
+import type { ColumnConfig, TimelineColumnConfig } from './types';
 import type { NostrFilter } from '$lib/nostr/filters';
 import type { RelaySelection } from '$lib/nostr/relays';
 import {
@@ -219,28 +219,6 @@ export function timelineRuntimeToPosts(
 
 		return [post];
 	});
-}
-
-export function toRuntimeColumn(
-	column: ColumnConfig,
-	runtime: TimelineRuntime,
-	getProfile: (pubkey: string) => Profile | undefined,
-	isMuted: (pubkey: string) => boolean = () => false
-): Column {
-	if (!isFetchableTimelineColumn(column)) {
-		return { ...column };
-	}
-
-	return {
-		...column,
-		posts: timelineRuntimeToPosts(runtime, getProfile, isMuted),
-		hasOlderStored: runtime.olderPage !== undefined,
-		hasNewerStored: runtime.newerPage !== undefined,
-		isLoadingOlder: runtime.isLoadingOlder,
-		isLoadingNewer: runtime.isLoadingNewer,
-		isLoading: runtime.isLoading,
-		error: runtime.error
-	};
 }
 
 function stableStringify(value: unknown): string {

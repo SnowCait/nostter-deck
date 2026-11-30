@@ -30,7 +30,7 @@ type TimelineEventBatcherOptions = {
 		events: Nostr.Event[]
 	) => Promise<void>;
 	hydrateReferencedEvents: (columnId: string) => Promise<void>;
-	isViewingCache: (columnId: string) => boolean;
+	isViewingCache: (columnId: string) => boolean | undefined;
 	batchDelayMs?: number;
 };
 
@@ -143,18 +143,33 @@ export function createTimelineEventBatcher({
 		clearTimeout(pendingBatch.timeoutId);
 		pendingBatches.delete(columnId);
 		const events = deduplicatePendingEvents(pendingBatch.events);
-		void storeTimelineEvents(
+		const stored = storeTimelineEvents(
 			columnId,
 			pendingBatch.timelineKey,
 			events.map(({ event }) => event)
 		);
 
-		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
-		if (runtime.timelineKey !== pendingBatch.timelineKey) {
+		if (isViewingCache(columnId)) {
+			// The cached page may have read its snapshot before this batch was stored.
+			void stored.then(() => {
+				if (isViewingCache(columnId) === false) {
+					applyBatch(columnId, pendingBatch, events, false);
+				}
+			});
 			return;
 		}
 
-		if (isViewingCache(columnId)) {
+		applyBatch(columnId, pendingBatch, events, true);
+	}
+
+	function applyBatch(
+		columnId: string,
+		pendingBatch: PendingTimelineBatch,
+		events: PendingTimelineEvent[],
+		inArrivalOrder: boolean
+	) {
+		const runtime = getRuntime(columnId) ?? emptyTimelineRuntime();
+		if (runtime.timelineKey !== pendingBatch.timelineKey) {
 			return;
 		}
 
@@ -164,12 +179,16 @@ export function createTimelineEventBatcher({
 		};
 		const { visibleEventIds, livePrefixLength } = orderTimelineEventIds(
 			[
-				...events.toReversed().flatMap(({ event, phase }) => (phase === 'live' ? [event.id] : [])),
+				...(inArrivalOrder
+					? events.toReversed().flatMap(({ event, phase }) => (phase === 'live' ? [event.id] : []))
+					: []),
 				...runtime.visibleEventIds.slice(0, runtime.livePrefixLength)
 			],
 			[
 				...runtime.visibleEventIds.slice(runtime.livePrefixLength),
-				...events.flatMap(({ event, phase }) => (phase === 'initial' ? [event.id] : []))
+				...events.flatMap(({ event, phase }) =>
+					!inArrivalOrder || phase === 'initial' ? [event.id] : []
+				)
 			],
 			eventsById
 		);
