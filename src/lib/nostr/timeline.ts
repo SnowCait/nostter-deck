@@ -27,7 +27,9 @@ import {
 	Subscription,
 	switchMap,
 	take,
-	tap
+	takeUntil,
+	tap,
+	timer
 } from 'rxjs';
 import type { NostrFilter } from '$lib/nostr/filters';
 import type { RelaySelection } from '$lib/nostr/relays';
@@ -44,6 +46,9 @@ export type TimelineEventPhase = 'initial' | 'live';
 export type TimelineHistoryStatus = 'unavailable' | 'ready' | 'loading' | 'failed';
 
 const timelineInitialLimit = 20;
+// rx-nostr v3 can reset the EOSE timeout on events from other requests.
+// Verify the fix when upgrading to v4, then remove this limit.
+const backwardRequestTimeoutMs = 10_000;
 
 type CustomTimelineSubscriptionOptions = {
 	filters: NostrFilter[];
@@ -149,6 +154,7 @@ export function startCustomTimelineSubscription({
 			rxNostr
 				.use(request, relayScope)
 				.pipe(
+					takeUntil(timer(backwardRequestTimeoutMs)),
 					uniq(),
 					scan((events, { event }) => {
 						if (onPreview) {
@@ -400,6 +406,7 @@ export function startCustomTimelineSubscription({
 
 		const cachedEvents = from(liveQuery(() => getCachedLatestEvent(key).catch(() => null)));
 		const relayResult = rxNostr.use(addressReq).pipe(
+			takeUntil(timer(backwardRequestTimeoutMs)),
 			filter(({ event }) => matchesLatestEventKey(event, key)),
 			catchError(() => EMPTY),
 			reduce(

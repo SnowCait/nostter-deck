@@ -139,6 +139,7 @@ afterEach(async () => {
 	for (const stop of stops.splice(0)) {
 		stop();
 	}
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	await cache.deletePersistentLatestEventCacheForTests();
 });
@@ -209,7 +210,8 @@ describe('timeline author sources', () => {
 		]);
 	});
 
-	test('persists an uncached addressable source under its full address', async () => {
+	test('uses the addressable source received before the deadline and keeps watching the cache', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
 		start([listFilter]);
 		const source = requests[0];
 		expect(source.filters).toEqual([
@@ -227,10 +229,20 @@ describe('timeline author sources', () => {
 				['p', second]
 			]
 		});
-		answer(source, matching, otherList);
+		source.packets.next({ event: matching });
+		source.packets.next({ event: otherList });
+		await vi.advanceTimersByTimeAsync(9_999);
+		expect(source.closed).toBe(false);
+		expect(postRequests()).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(source.closed).toBe(true);
 		await vi.waitFor(() => expect(postRequests()).toHaveLength(2));
 		expect(postRequests().every(({ filters }) => filters[0].authors?.[0] === first)).toBe(true);
 		await expect(cache.getCachedLatestEvent([...listKey])).resolves.toEqual(matching);
+
+		await cache.putCachedLatestEvent(addressableList('3', [second], 102));
+		await vi.waitFor(() => expect(postRequests()).toHaveLength(4));
+		expect(postRequests()[2].filters[0].authors).toEqual([second]);
 	});
 
 	test('keeps the subscription when a newer cached event has the same authors', async () => {
@@ -410,8 +422,9 @@ describe('timeline history', () => {
 	}
 
 	test.each([true, false])(
-		'distinguishes an empty initial result with successful relay=%s',
+		'distinguishes an empty initial result at the deadline with successful relay=%s',
 		async (hasEose) => {
+			vi.useFakeTimers();
 			const { onError, onLoadingChange } = start(
 				[{ kinds: [ShortTextNote] }],
 				[relay, 'wss://second.example/']
@@ -425,13 +438,51 @@ describe('timeline history', () => {
 					message: ['EOSE', initial.subId]
 				});
 			}
-			answer(initial);
-			await vi.waitFor(() => expect(onLoadingChange).toHaveBeenLastCalledWith(false));
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(onLoadingChange).toHaveBeenLastCalledWith(false);
 			expect(onError).toHaveBeenLastCalledWith(
 				hasEose ? null : expect.stringContaining('Relay error')
 			);
 		}
 	);
+
+	test('keeps received posts at each backward deadline while live requests continue', async () => {
+		vi.useFakeTimers();
+		const { loadOlder, onEvent, onHistoryChange } = start([{ kinds: [ShortTextNote] }]);
+		const [live, initial] = postRequests();
+		const first = event('1', { kind: ShortTextNote, created_at: 120 });
+		const second = event('2', { kind: ShortTextNote, created_at: 110 });
+		initial.packets.next({ event: first });
+		await vi.advanceTimersByTimeAsync(9_999);
+		initial.packets.next({ event: second });
+		expect(initial.closed).toBe(false);
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(initial.closed).toBe(true);
+		expect(onEvent.mock.calls).toEqual([
+			[first, { phase: 'initial' }],
+			[second, { phase: 'initial' }]
+		]);
+		expect(onHistoryChange).toHaveBeenLastCalledWith('ready');
+
+		const storePage = vi.fn(async () => {});
+		loadOlder(100, storePage);
+		const history = postRequests().at(-1)!;
+		expect(history.filters[0].until).toBe(second.created_at);
+		const older = event('3', { kind: ShortTextNote, created_at: 100 });
+		await vi.advanceTimersByTimeAsync(9_999);
+		history.packets.next({ event: older });
+		expect(storePage).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(history.closed).toBe(true);
+		expect(storePage).toHaveBeenCalledExactlyOnceWith([older], expect.any(AbortSignal));
+		expect(onHistoryChange).toHaveBeenLastCalledWith('ready');
+
+		const newest = event('4', { kind: ShortTextNote });
+		expect(live.closed).toBe(false);
+		live.packets.next({ event: newest });
+		expect(onEvent).toHaveBeenLastCalledWith(newest, { phase: 'live' });
+	});
 
 	test('caps each combined backward page in event order and advances only to adopted events', async () => {
 		const filters = [{ kinds: [ShortTextNote] }, { kinds: [ShortTextNote], authors: [first] }];
