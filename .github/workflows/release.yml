@@ -248,14 +248,27 @@ jobs:
             notes+=(--notes-start-tag "$PREVIOUS_REF")
           fi
           shopt -s failglob
+          windows=(packages/nostter-deck-windows-x64-nsis/*.exe)
+          mac_arm=(packages/nostter-deck-macos-arm64-dmg/*.dmg)
+          mac_intel=(packages/nostter-deck-macos-x64-dmg/*.dmg)
+          linux=(packages/nostter-deck-linux-x64-deb/*.deb)
           gh release create "$RELEASE_TAG" \
-            packages/nostter-deck-windows-x64-nsis/*.exe \
-            packages/nostter-deck-macos-arm64-dmg/*.dmg \
-            packages/nostter-deck-macos-x64-dmg/*.dmg \
-            packages/nostter-deck-linux-x64-deb/*.deb \
+            "${windows[@]}" "${mac_arm[@]}" "${mac_intel[@]}" "${linux[@]}" \
             packages/nostter-deck-macos-{arm64,x64}-dmg/*.app.tar.gz \
             packages/nostter-deck-*/*.sig latest.json \
-            --draft --target "$RELEASE_SHA" --generate-notes "${notes[@]}"
+            --draft --target "$RELEASE_SHA" --generate-notes "${notes[@]}" --notes-file - <<EOF
+          ## Web
+
+          https://deck.nostter.app/
+
+          ## Desktop
+
+          - Windows (x64): [Download (.exe)]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/${windows[0]##*/})
+          - macOS (Apple Silicon): [Download (.dmg)]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/${mac_arm[0]##*/})
+          - macOS (Intel): [Download (.dmg)]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/${mac_intel[0]##*/})
+          - Linux (x64, Debian-based): [Download (.deb)]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/${linux[0]##*/})
+
+          EOF
           release_id=$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)
           echo "release-id=$release_id" >> "$GITHUB_OUTPUT"
 

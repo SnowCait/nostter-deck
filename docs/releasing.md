@@ -61,6 +61,7 @@ Ensure that the release tag and distributed applications match the application v
 Deploy the web application to GitHub Pages and distribute native application packages through GitHub Releases.
 
 Generate release notes automatically from the included pull requests.
+Include links to the web application and desktop installers in the generated release notes.
 
 ### Desktop Updates
 
