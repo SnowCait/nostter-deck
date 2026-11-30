@@ -20,7 +20,6 @@ import {
 	filter,
 	from,
 	observeOn,
-	onErrorResumeNextWith,
 	reduce,
 	startWith,
 	Subscription,
@@ -131,7 +130,6 @@ export function startCustomTimelineSubscription({
 			rxNostr
 				.use(request, relayScope)
 				.pipe(
-					onErrorResumeNextWith(),
 					uniq(),
 					toArray(),
 					// The internal completion can precede delivery of the last raw EOSE.
@@ -168,14 +166,7 @@ export function startCustomTimelineSubscription({
 			rxNostr
 				.use(liveReq, relayScope)
 				.pipe(uniqueLiveEvents)
-				.subscribe({
-					next: ({ event }) => handleTimelineEvent(event, 'live'),
-					error: (error) => {
-						if (historicalIds.size === 0 && liveIds.size === 0) {
-							onError(formatRelayError(relayUrls.join(', '), error));
-						}
-					}
-				})
+				.subscribe(({ event }) => handleTimelineEvent(event, 'live'))
 		);
 		liveReq.emit(
 			nextFilters.map((filter) => {
@@ -214,7 +205,7 @@ export function startCustomTimelineSubscription({
 			}
 			onError(
 				failed && historicalIds.size === 0 && liveIds.size === 0
-					? formatRelayError(relayUrls.join(', '))
+					? `${relayUrls.join(', ')}: Relay error`
 					: null
 			);
 			work.unsubscribe();
@@ -496,8 +487,4 @@ function matchesLatestEventKey(event: Nostr.Event, [pubkey, kind, identifier]: L
 	} catch {
 		return false;
 	}
-}
-
-function formatRelayError(relay: string, reason?: unknown) {
-	return reason instanceof Error ? `${relay}: ${reason.message}` : `${relay}: Relay error`;
 }

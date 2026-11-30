@@ -213,6 +213,7 @@ Following Timeline columns and custom timelines with an event address in an auth
 
 - Timelines distinguish between loading, no results, and retrieval failure states.
 - The application controls how many events timelines request independently of column settings.
+- Initial results and pages show posts in descending creation-time order, with ascending event IDs for ties. While viewing the latest posts, new live posts appear at the top as they arrive. Paging resets the previous arrival order.
 - Timeline columns automatically show more cached posts when users scroll to the end. Once cached posts are exhausted, users can select **Load older posts** to fetch a page from the column's relays using its retrieval criteria. This action is also available when display filters hide all retrieved posts.
 - Keep existing posts and continue receiving new posts during retrieval. Keep posts from responding relays even when other relays fail. Disable the button while loading. When a relay responds successfully and no older posts are returned, hide the button. If retrieval returns no posts and no relay responds successfully, show an error and let users try again.
 - Save each regular column's type, order, display settings, and type-specific settings with its deck.

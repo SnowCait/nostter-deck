@@ -18,6 +18,7 @@ describe('timeline subscription manager', () => {
 		const starts: string[] = [];
 		const stops: string[] = [];
 		const manager = createTimelineSubscriptionManager({
+			observeCache: () => () => {},
 			startSubscription: ({ onLoadingChange }) => {
 				const subscriptionId = `subscription-${starts.length + 1}`;
 				starts.push(subscriptionId);
@@ -43,12 +44,14 @@ describe('timeline subscription manager', () => {
 
 	test('restarts changed signatures and removes inactive columns', () => {
 		const stops: string[] = [];
+		const stoppedCacheViews: string[] = [];
 		let startCount = 0;
 		const clearTimelineColumn = vi.fn(async () => {});
 		const setRuntime = vi.fn();
 		const removeRuntime = vi.fn();
 		const cancelPendingBatch = vi.fn();
 		const manager = createTimelineSubscriptionManager({
+			observeCache: (_columnId, timelineKey) => () => stoppedCacheViews.push(timelineKey),
 			startSubscription: () => {
 				startCount += 1;
 				const subscriptionId = `subscription-${startCount}`;
@@ -69,6 +72,7 @@ describe('timeline subscription manager', () => {
 		manager.sync([]);
 
 		expect(stops).toEqual(['subscription-1', 'subscription-2']);
+		expect(stoppedCacheViews).toEqual(['old', 'new']);
 		expect(cancelPendingBatch).toHaveBeenCalledWith('column');
 		expect(clearTimelineColumn).toHaveBeenCalledWith('column', 'old');
 		expect(clearTimelineColumn).toHaveBeenCalledWith('column', 'new');
@@ -82,8 +86,10 @@ describe('timeline subscription manager', () => {
 
 	test('stops every active subscription', () => {
 		const stops: string[] = [];
+		const stoppedCacheViews: string[] = [];
 		let startCount = 0;
 		const manager = createTimelineSubscriptionManager({
+			observeCache: (columnId) => () => stoppedCacheViews.push(columnId),
 			startSubscription: () => {
 				startCount += 1;
 				const subscriptionId = `subscription-${startCount}`;
@@ -103,5 +109,6 @@ describe('timeline subscription manager', () => {
 		manager.stop();
 
 		expect(stops).toEqual(['subscription-1', 'subscription-2']);
+		expect(stoppedCacheViews).toEqual(['left', 'right']);
 	});
 });

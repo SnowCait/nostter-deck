@@ -10,7 +10,7 @@ import {
 	repostEventToPost
 } from '$lib/features/posts/post-model';
 import { searchRelays } from '$lib/nostr/relays';
-import { getTimelineKey, type TimelineCursor } from './timeline-cache';
+import type { TimelineCursor } from './timeline-cache';
 import type { TimelineHistoryStatus } from '$lib/nostr/timeline';
 import type { Profile } from '$lib/nostr/profiles';
 
@@ -18,12 +18,11 @@ export type TimelineRuntime = {
 	timelineKey: string;
 	getAdditionalReferenceTags?: (event: Nostr.Event) => string[][];
 	visibleEventIds: string[];
-	liveEventIds: string[];
+	livePrefixLength: number;
 	loadedEventsById: Record<string, Nostr.Event>;
 	unavailableReferenceEventIds: string[];
-	hasOlderStored: boolean;
-	hasNewerStored: boolean;
-	cacheWindow: { head: TimelineCursor; tail: TimelineCursor } | null;
+	olderPage?: TimelineCursor | 'latest';
+	newerPage?: TimelineCursor;
 	isLoadingOlder: boolean;
 	historyStatus: TimelineHistoryStatus;
 	isLoadingNewer: boolean;
@@ -44,12 +43,9 @@ export function emptyTimelineRuntime(timelineKey = ''): TimelineRuntime {
 	return {
 		timelineKey,
 		visibleEventIds: [],
-		liveEventIds: [],
+		livePrefixLength: 0,
 		loadedEventsById: {},
 		unavailableReferenceEventIds: [],
-		hasOlderStored: false,
-		hasNewerStored: false,
-		cacheWindow: null,
 		isLoadingOlder: false,
 		historyStatus: 'unavailable',
 		isLoadingNewer: false,
@@ -132,7 +128,7 @@ export function getTimelineRequest(column: ColumnConfig): TimelineRequest | null
 }
 
 export function getTimelineSignature(request: TimelineRequest) {
-	return getTimelineKey(request);
+	return hashString(stableStringify(request));
 }
 
 export function compareEventsByNip01(left: Nostr.Event, right: Nostr.Event) {
@@ -141,135 +137,6 @@ export function compareEventsByNip01(left: Nostr.Event, right: Nostr.Event) {
 	}
 
 	return left.id.localeCompare(right.id);
-}
-
-export function mergeTimelineEventIds(runtime: TimelineRuntime, eventIds: string[]) {
-	const eventIdSet = new Set(eventIds.filter((eventId) => runtime.loadedEventsById[eventId]));
-	const liveEventIdSet = new Set(runtime.liveEventIds);
-	const liveEventIds = runtime.liveEventIds.filter((eventId) => eventIdSet.has(eventId));
-	const existingEventIds = runtime.visibleEventIds.filter(
-		(eventId) => eventIdSet.has(eventId) && !liveEventIdSet.has(eventId)
-	);
-	const existingEventIdSet = new Set(existingEventIds);
-	const incomingEventIds = [...eventIdSet].filter(
-		(eventId) => !liveEventIdSet.has(eventId) && !existingEventIdSet.has(eventId)
-	);
-	const sortedEventIds = mergeHistoricalEventIds(runtime, existingEventIds, incomingEventIds);
-
-	return [...liveEventIds, ...sortedEventIds];
-}
-
-export function mergeTimelineEventBatch(
-	runtime: TimelineRuntime,
-	initialEventIds: string[],
-	liveEventIds: string[]
-) {
-	const nextLiveEventIds = mergeLiveEventIds(runtime.liveEventIds, liveEventIds);
-	const visibleIds = new Set([...runtime.visibleEventIds, ...liveEventIds]);
-	const visibleLiveEventIds = nextLiveEventIds.filter(
-		(id) => visibleIds.has(id) && runtime.loadedEventsById[id]
-	);
-	const liveEventIdSet = new Set(visibleLiveEventIds);
-	const historicalEventIds = runtime.visibleEventIds.filter(
-		(eventId) => !liveEventIdSet.has(eventId)
-	);
-	const historicalEventIdSet = new Set(historicalEventIds);
-	const incomingEventIds = [...new Set(initialEventIds)].filter(
-		(eventId) =>
-			runtime.loadedEventsById[eventId] &&
-			!liveEventIdSet.has(eventId) &&
-			!historicalEventIdSet.has(eventId)
-	);
-
-	return [
-		...visibleLiveEventIds,
-		...mergeHistoricalEventIds(runtime, historicalEventIds, incomingEventIds)
-	];
-}
-
-export function mergeLiveEventIds(previous: string[], incoming: string[]) {
-	return [...new Set([...incoming.toReversed(), ...previous])];
-}
-
-function mergeHistoricalEventIds(
-	runtime: TimelineRuntime,
-	existingEventIds: string[],
-	incomingEventIds: string[]
-) {
-	if (incomingEventIds.length === 0) {
-		return existingEventIds;
-	}
-	if (incomingEventIds.length === 1) {
-		return insertHistoricalEventId(runtime, existingEventIds, incomingEventIds[0]);
-	}
-
-	const sortedIncomingEventIds = [...incomingEventIds].sort((leftId, rightId) =>
-		compareEventsByNip01(runtime.loadedEventsById[leftId], runtime.loadedEventsById[rightId])
-	);
-	const mergedEventIds: string[] = [];
-	let existingIndex = 0;
-	let incomingIndex = 0;
-
-	while (existingIndex < existingEventIds.length && incomingIndex < sortedIncomingEventIds.length) {
-		const existingEventId = existingEventIds[existingIndex];
-		const incomingEventId = sortedIncomingEventIds[incomingIndex];
-		if (
-			compareEventsByNip01(
-				runtime.loadedEventsById[existingEventId],
-				runtime.loadedEventsById[incomingEventId]
-			) <= 0
-		) {
-			mergedEventIds.push(existingEventId);
-			existingIndex += 1;
-		} else {
-			mergedEventIds.push(incomingEventId);
-			incomingIndex += 1;
-		}
-	}
-
-	return [
-		...mergedEventIds,
-		...existingEventIds.slice(existingIndex),
-		...sortedIncomingEventIds.slice(incomingIndex)
-	];
-}
-
-function insertHistoricalEventId(
-	runtime: TimelineRuntime,
-	existingEventIds: string[],
-	incomingEventId: string
-) {
-	if (existingEventIds.length === 0) {
-		return [incomingEventId];
-	}
-
-	const incomingEvent = runtime.loadedEventsById[incomingEventId];
-	const firstEvent = runtime.loadedEventsById[existingEventIds[0]];
-	if (compareEventsByNip01(incomingEvent, firstEvent) <= 0) {
-		return [incomingEventId, ...existingEventIds];
-	}
-
-	const lastEvent = runtime.loadedEventsById[existingEventIds.at(-1) ?? ''];
-	if (compareEventsByNip01(lastEvent, incomingEvent) <= 0) {
-		return [...existingEventIds, incomingEventId];
-	}
-
-	let insertIndex = existingEventIds.length - 1;
-	while (
-		insertIndex > 0 &&
-		compareEventsByNip01(
-			incomingEvent,
-			runtime.loadedEventsById[existingEventIds[insertIndex - 1]]
-		) < 0
-	) {
-		insertIndex -= 1;
-	}
-
-	return [
-		...existingEventIds.slice(0, insertIndex),
-		incomingEventId,
-		...existingEventIds.slice(insertIndex)
-	];
 }
 
 export function getReferencedEventId(event: Nostr.Event) {
@@ -327,11 +194,35 @@ export function toRuntimeColumn(
 	return {
 		...column,
 		posts: timelineRuntimeToPosts(runtime, getProfile, isMuted),
-		hasOlderStored: runtime.hasOlderStored,
-		hasNewerStored: runtime.hasNewerStored,
+		hasOlderStored: runtime.olderPage !== undefined,
+		hasNewerStored: runtime.newerPage !== undefined,
 		isLoadingOlder: runtime.isLoadingOlder,
 		isLoadingNewer: runtime.isLoadingNewer,
 		isLoading: runtime.isLoading,
 		error: runtime.error
 	};
+}
+
+function stableStringify(value: unknown): string {
+	if (value === null || typeof value !== 'object') {
+		return JSON.stringify(value);
+	}
+	if (Array.isArray(value)) {
+		return `[${value.map((item) => stableStringify(item)).join(',')}]`;
+	}
+
+	const entries = Object.entries(value).sort(([left], [right]) => left.localeCompare(right));
+	return `{${entries
+		.map(([key, entryValue]) => `${JSON.stringify(key)}:${stableStringify(entryValue)}`)
+		.join(',')}}`;
+}
+
+function hashString(value: string) {
+	let hash = 0x811c9dc5;
+	for (const character of value) {
+		hash ^= character.charCodeAt(0);
+		hash = Math.imul(hash, 0x01000193);
+	}
+
+	return (hash >>> 0).toString(16).padStart(8, '0');
 }

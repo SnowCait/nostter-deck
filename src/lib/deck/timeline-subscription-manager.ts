@@ -19,6 +19,7 @@ export type TimelineSubscriptionTarget = {
 
 type TimelineSubscriptionManagerOptions = {
 	startSubscription: typeof startCustomTimelineSubscription;
+	observeCache: (columnId: string, timelineKey: string) => () => void;
 	clearTimelineColumn: (columnId: string, keepTimelineKey?: string) => Promise<void>;
 	setRuntime: (columnId: string, runtime: TimelineRuntime) => void;
 	updateRuntime: (columnId: string, patch: Partial<TimelineRuntime>) => void;
@@ -36,6 +37,7 @@ type TimelineSubscriptionManagerOptions = {
 
 export function createTimelineSubscriptionManager({
 	startSubscription,
+	observeCache,
 	clearTimelineColumn,
 	setRuntime,
 	updateRuntime,
@@ -77,6 +79,7 @@ export function createTimelineSubscriptionManager({
 				})
 			});
 
+			const stopObservingCache = observeCache(target.columnId, target.signature);
 			const subscription = startSubscription({
 				...(target.getAdditionalReferenceTags && {
 					getAdditionalReferenceTags: target.getAdditionalReferenceTags
@@ -95,7 +98,11 @@ export function createTimelineSubscriptionManager({
 
 			subscriptions.set(target.columnId, {
 				signature: target.signature,
-				...subscription
+				...subscription,
+				stop() {
+					stopObservingCache();
+					subscription.stop();
+				}
 			});
 		}
 	}

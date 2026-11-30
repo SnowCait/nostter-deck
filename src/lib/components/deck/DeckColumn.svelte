@@ -266,10 +266,10 @@
 
 		const element = event.currentTarget as HTMLDivElement;
 		const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
-		if (element.scrollTop <= 8 && runtime.hasNewerStored && !runtime.isLoadingNewer) {
+		if (element.scrollTop <= 8 && runtime.newerPage !== undefined && !runtime.isLoadingNewer) {
 			onLoadNewerTimeline();
 		}
-		if (distanceFromBottom <= 8 && runtime.hasOlderStored && !runtime.isLoadingOlder) {
+		if (distanceFromBottom <= 8 && runtime.olderPage !== undefined && !runtime.isLoadingOlder) {
 			onLoadOlderTimeline();
 		}
 	}

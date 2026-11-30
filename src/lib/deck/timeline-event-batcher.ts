@@ -1,11 +1,10 @@
 import {
 	emptyTimelineRuntime,
 	maxVisibleTimelineEvents,
-	mergeLiveEventIds,
-	mergeTimelineEventBatch,
+	compareEventsByNip01,
 	type TimelineRuntime
 } from './timeline-runtime';
-import { pruneLoadedEvents } from './timeline-pagination';
+import { retainVisibleEvents } from './timeline-pagination';
 import type { TimelineEventPhase } from '$lib/nostr/timeline';
 import type * as Nostr from 'nostr-typedef';
 
@@ -32,6 +31,7 @@ type TimelineEventBatcherOptions = {
 		events: Nostr.Event[]
 	) => Promise<void>;
 	hydrateReferencedEvents: (columnId: string) => Promise<void>;
+	isViewingCache: (columnId: string) => boolean;
 	batchDelayMs?: number;
 };
 
@@ -44,6 +44,7 @@ export function createTimelineEventBatcher({
 	storeEvent,
 	storeTimelineEvents,
 	hydrateReferencedEvents,
+	isViewingCache,
 	batchDelayMs = timelineEventBatchDelayMs
 }: TimelineEventBatcherOptions) {
 	const pendingBatches = new Map<string, PendingTimelineBatch>();
@@ -132,48 +133,40 @@ export function createTimelineEventBatcher({
 			return;
 		}
 
-		const initialIds = events.flatMap(({ event, phase }) =>
-			phase === 'initial' ? [event.id] : []
-		);
-		const liveIds = events.flatMap(({ event, phase }) => (phase === 'live' ? [event.id] : []));
-		const runtimeWithEvents = {
-			...runtime,
-			loadedEventsById: {
-				...runtime.loadedEventsById,
-				...Object.fromEntries(events.map(({ event }) => [event.id, event]))
-			}
-		};
-		const liveEventIds = mergeLiveEventIds(runtime.liveEventIds, liveIds).slice(
-			0,
-			maxVisibleTimelineEvents
-		);
-		if (runtime.cacheWindow || runtime.isLoadingOlder || runtime.isLoadingNewer) {
-			setRuntime(columnId, pruneLoadedEvents({ ...runtimeWithEvents, liveEventIds }));
+		if (isViewingCache(columnId)) {
 			return;
 		}
-		const nextVisibleEventIds = mergeTimelineEventBatch(runtimeWithEvents, initialIds, liveIds);
 
-		const trimmedVisibleEventIds = nextVisibleEventIds.slice(0, maxVisibleTimelineEvents);
-		const referencedEvents = [...pendingBatch.referencedEvents.values()].flatMap(
-			({ sourceId, event }) =>
-				trimmedVisibleEventIds.includes(sourceId) ? [[event.id, event] as const] : []
-		);
+		const eventsById = {
+			...runtime.loadedEventsById,
+			...Object.fromEntries(events.map(({ event }) => [event.id, event]))
+		};
+		const liveIds = new Set([
+			...events.toReversed().flatMap(({ event, phase }) => (phase === 'live' ? [event.id] : [])),
+			...runtime.visibleEventIds.slice(0, runtime.livePrefixLength)
+		]);
+		const historicalIds = new Set([
+			...runtime.visibleEventIds.slice(runtime.livePrefixLength),
+			...events.flatMap(({ event, phase }) => (phase === 'initial' ? [event.id] : []))
+		]);
+		const visibleEventIds = [
+			...liveIds,
+			...[...historicalIds]
+				.filter((id) => !liveIds.has(id))
+				.sort((left, right) => compareEventsByNip01(eventsById[left], eventsById[right]))
+		].slice(0, maxVisibleTimelineEvents);
+		for (const { sourceId, event } of pendingBatch.referencedEvents.values()) {
+			if (visibleEventIds.includes(sourceId)) {
+				eventsById[event.id] = event;
+			}
+		}
 
-		setRuntime(
-			columnId,
-			pruneLoadedEvents({
-				...runtimeWithEvents,
-				liveEventIds,
-				visibleEventIds: trimmedVisibleEventIds,
-				loadedEventsById: {
-					...runtimeWithEvents.loadedEventsById,
-					...Object.fromEntries(referencedEvents)
-				},
-				hasOlderStored:
-					runtimeWithEvents.hasOlderStored ||
-					nextVisibleEventIds.length > trimmedVisibleEventIds.length
-			})
-		);
+		setRuntime(columnId, {
+			...runtime,
+			visibleEventIds,
+			livePrefixLength: Math.min(liveIds.size, maxVisibleTimelineEvents),
+			loadedEventsById: retainVisibleEvents({ ...runtime, visibleEventIds }, eventsById)
+		});
 		void hydrateReferencedEvents(columnId);
 	}
 

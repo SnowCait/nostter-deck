@@ -69,6 +69,7 @@ describe('timeline event batcher', () => {
 			getRuntime: store.getRuntime,
 			setRuntime: store.setRuntime,
 			updateRuntime: store.updateRuntime,
+			isViewingCache: () => false,
 			storeEvent: vi.fn(async () => {}),
 			storeTimelineEvents: vi.fn(async (_columnId, _timelineKey, events) => {
 				storedEvents.push(events);
@@ -98,6 +99,7 @@ describe('timeline event batcher', () => {
 			getRuntime: store.getRuntime,
 			setRuntime: store.setRuntime,
 			updateRuntime: store.updateRuntime,
+			isViewingCache: () => false,
 			storeEvent: vi.fn(async () => {}),
 			storeTimelineEvents: vi.fn(async () => {}),
 			hydrateReferencedEvents: vi.fn(async () => {})
@@ -127,6 +129,7 @@ describe('timeline event batcher', () => {
 		});
 		const batcher = createTimelineEventBatcher({
 			...store,
+			isViewingCache: () => false,
 			storeEvent: vi.fn(async () => {}),
 			storeTimelineEvents: vi.fn(async () => {}),
 			hydrateReferencedEvents: vi.fn(async () => {})
@@ -153,6 +156,7 @@ describe('timeline event batcher', () => {
 			getRuntime: store.getRuntime,
 			setRuntime,
 			updateRuntime: store.updateRuntime,
+			isViewingCache: () => false,
 			storeEvent: vi.fn(async () => {}),
 			storeTimelineEvents: vi.fn(async () => {}),
 			hydrateReferencedEvents: vi.fn(async () => {})

@@ -1,8 +1,11 @@
 import { describe, expect, test, vi } from 'vitest';
 import { Repost, ShortTextNote } from 'nostr-tools/kinds';
 import type * as Nostr from 'nostr-typedef';
-import { createTimelinePagination, pruneLoadedEvents } from './timeline-pagination';
+import { createTimelinePagination } from './timeline-pagination';
+import { loadEventsByIds } from '$lib/nostr/event-cache';
 import { emptyTimelineRuntime, type TimelineRuntime } from './timeline-runtime';
+
+vi.mock('$lib/nostr/event-cache', () => ({ loadEventsByIds: vi.fn() }));
 
 function event(
 	id: string,
@@ -25,9 +28,6 @@ function createRuntimeStore(initial: TimelineRuntime) {
 
 	return {
 		getRuntime: () => runtime,
-		setRuntime: (_columnId: string, nextRuntime: TimelineRuntime) => {
-			runtime = nextRuntime;
-		},
 		updateRuntime: (_columnId: string, patch: Partial<TimelineRuntime>) => {
 			runtime = { ...runtime, ...patch };
 		},
@@ -50,41 +50,12 @@ describe('timeline pagination', () => {
 				[repost.id]: repost
 			}
 		});
-		const loadEventsByIds = vi.fn(async () => ({ [referenced.id]: referenced }));
-		const pagination = createTimelinePagination({
-			getRuntime: store.getRuntime,
-			setRuntime: store.setRuntime,
-			updateRuntime: store.updateRuntime,
-			loadEventsByIds,
-			loadPage: vi.fn()
-		});
+		vi.mocked(loadEventsByIds).mockResolvedValueOnce({ [referenced.id]: referenced });
+		const pagination = createTimelinePagination(store);
 
 		await pagination.hydrateReferencedEvents('column');
 
 		expect(loadEventsByIds).toHaveBeenCalledWith([referencedEventId]);
 		expect(store.read().loadedEventsById[referenced.id]).toEqual(referenced);
-	});
-
-	test('retains live events while pruning other events', () => {
-		const retained = event('7'.repeat(64), 200);
-		const stale = event('9'.repeat(64), 100);
-		const recentLive = event('8'.repeat(64), 150);
-		const runtime = {
-			...emptyTimelineRuntime('timeline'),
-			visibleEventIds: [retained.id],
-			liveEventIds: [recentLive.id],
-			unavailableReferenceEventIds: [retained.id, stale.id],
-			loadedEventsById: {
-				[retained.id]: retained,
-				[stale.id]: stale,
-				[recentLive.id]: recentLive
-			}
-		};
-
-		expect(pruneLoadedEvents(runtime)).toMatchObject({
-			liveEventIds: [recentLive.id],
-			unavailableReferenceEventIds: [retained.id, stale.id],
-			loadedEventsById: { [retained.id]: retained, [recentLive.id]: recentLive }
-		});
 	});
 });

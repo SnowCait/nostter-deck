@@ -1,7 +1,7 @@
 import { ShortTextNote } from 'nostr-tools/kinds';
 import { getQuoteTags } from '$lib/nostr/posts';
-import { loadEventsByIds, storeEvent } from '$lib/nostr/event-cache';
-import { clearTimelineColumn, loadTimelinePage, storeTimelineEvents } from './timeline-cache';
+import { storeEvent } from '$lib/nostr/event-cache';
+import { clearTimelineColumn, storeTimelineEvents } from './timeline-cache';
 import {
 	emptyTimelineRuntime,
 	getTimelineRequest,
@@ -34,23 +34,19 @@ export function createTimelineController({
 }: TimelineControllerOptions) {
 	let runtimes = $state<Record<string, TimelineRuntime>>({});
 
-	const pagination = createTimelinePagination({
-		getRuntime,
-		setRuntime,
-		updateRuntime,
-		loadEventsByIds,
-		loadPage: loadTimelinePage
-	});
+	const pagination = createTimelinePagination({ getRuntime, updateRuntime });
 	const eventBatcher = createTimelineEventBatcher({
 		getRuntime,
 		setRuntime,
 		updateRuntime,
 		storeEvent,
 		storeTimelineEvents,
-		hydrateReferencedEvents: pagination.hydrateReferencedEvents
+		hydrateReferencedEvents: pagination.hydrateReferencedEvents,
+		isViewingCache: pagination.isViewingCache
 	});
 	const subscriptionManager = createTimelineSubscriptionManager({
 		startSubscription: startCustomTimelineSubscription,
+		observeCache: pagination.start,
 		clearTimelineColumn,
 		setRuntime,
 		updateRuntime,
@@ -132,22 +128,19 @@ export function createTimelineController({
 		eventBatcher.stop();
 	}
 
-	function loadOlderFromRelays(columnId: string) {
+	async function loadOlderFromRelays(columnId: string) {
 		eventBatcher.flushPendingBatch(columnId);
 		const runtime = getRuntime(columnId);
-		if (
-			!runtime ||
-			runtime.hasOlderStored ||
-			runtime.isLoadingOlder ||
-			(runtime.historyStatus !== 'ready' && runtime.historyStatus !== 'failed')
-		) {
+		if (!runtime || (runtime.historyStatus !== 'ready' && runtime.historyStatus !== 'failed')) {
 			return;
 		}
 
 		const { timelineKey } = runtime;
-		subscriptionManager.loadOlder(columnId, timelinePageSize, async (events, signal) => {
-			await storeTimelineEvents(columnId, timelineKey, events, signal);
-			await pagination.showOlderRelayPage(columnId, runtime, signal);
+		await pagination.loadOlder(columnId, () => {
+			subscriptionManager.loadOlder(columnId, timelinePageSize, async (events, signal) => {
+				await storeTimelineEvents(columnId, timelineKey, events, signal);
+				await pagination.showOlderRelayPage(columnId, timelineKey, signal);
+			});
 		});
 	}
 

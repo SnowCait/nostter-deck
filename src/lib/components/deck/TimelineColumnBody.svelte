@@ -113,11 +113,11 @@
 	const userPostsColumn = $derived(
 		column.timelineKind === 'preset' && column.sourceKey === 'timeline_user_posts' ? column : null
 	);
+	const hasOlderStored = $derived(runtime.olderPage !== undefined);
+	const hasNewerStored = $derived(runtime.newerPage !== undefined);
 	const showHistoryAction = $derived(
 		runtime.historyStatus === 'loading' ||
-			(!runtime.hasOlderStored &&
-				!runtime.isLoadingOlder &&
-				runtime.historyStatus !== 'unavailable')
+			(!hasOlderStored && !runtime.isLoadingOlder && runtime.historyStatus !== 'unavailable')
 	);
 	const entries = $derived.by(() => {
 		if (userPostsColumn) {
@@ -164,10 +164,10 @@
 						continue;
 					}
 
-					if (entry.target === newerSentinel && runtime.hasNewerStored && !runtime.isLoadingNewer) {
+					if (entry.target === newerSentinel && hasNewerStored && !runtime.isLoadingNewer) {
 						onLoadNewer();
 					}
-					if (entry.target === olderSentinel && runtime.hasOlderStored && !runtime.isLoadingOlder) {
+					if (entry.target === olderSentinel && hasOlderStored && !runtime.isLoadingOlder) {
 						onLoadOlder();
 					}
 				}
@@ -175,10 +175,10 @@
 			{ root: scrollRoot, rootMargin: '8px 0px' }
 		);
 
-		if (newerSentinel) {
+		if (newerSentinel && hasNewerStored) {
 			observer.observe(newerSentinel);
 		}
-		if (olderSentinel) {
+		if (olderSentinel && hasOlderStored) {
 			observer.observe(olderSentinel);
 		}
 
@@ -214,7 +214,7 @@
 		]}
 	>
 		{m.custom_timeline_empty()}
-		{#if (notificationsColumn || userPostsColumn) && runtime.hasNewerStored}
+		{#if (notificationsColumn || userPostsColumn) && hasNewerStored}
 			<button
 				type="button"
 				class="underline"
@@ -224,7 +224,7 @@
 				{m.notifications_load_newer()}
 			</button>
 		{/if}
-		{#if (notificationsColumn || userPostsColumn) && runtime.hasOlderStored}
+		{#if (notificationsColumn || userPostsColumn) && hasOlderStored}
 			<button
 				type="button"
 				class="underline"
