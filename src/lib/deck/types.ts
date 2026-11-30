@@ -1,7 +1,6 @@
 import type { UserPostsSettings } from '$lib/features/user-posts/domain/user-posts-actions';
 import type { NostrFilter } from '$lib/nostr/filters';
 import type { RelaySelection } from '$lib/nostr/relays';
-import type { Post } from '$lib/features/posts/types';
 
 export type MessageKey =
 	| 'app_title'
@@ -231,26 +230,3 @@ export type WebsiteColumnConfig = {
 } & ColumnDisplayConfig;
 
 export type ColumnConfig = TimelineColumnConfig | WebsiteColumnConfig;
-
-export type PresetTimelineColumn = PresetTimelineColumnConfig & {
-	posts: Post[];
-	hasOlderStored?: boolean;
-	hasNewerStored?: boolean;
-	isLoadingOlder?: boolean;
-	isLoadingNewer?: boolean;
-	isLoading?: boolean;
-	error?: string | null;
-};
-
-export type CustomTimelineColumn = CustomTimelineColumnConfig & {
-	posts: Post[];
-	hasOlderStored: boolean;
-	hasNewerStored: boolean;
-	isLoadingOlder: boolean;
-	isLoadingNewer: boolean;
-	isLoading: boolean;
-	error: string | null;
-};
-export type TimelineColumn = PresetTimelineColumn | CustomTimelineColumn;
-export type WebsiteColumn = WebsiteColumnConfig;
-export type Column = TimelineColumn | WebsiteColumn;
