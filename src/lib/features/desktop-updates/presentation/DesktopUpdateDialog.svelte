@@ -40,7 +40,7 @@
 
 {#if update}
 	<Dialog.Root bind:open={() => update !== null, setOpen}>
-		<Dialog.Content showCloseButton={false}>
+		<Dialog.Content showCloseButton={false} interactOutsideBehavior="ignore">
 			<Dialog.Title class={['font-bold', textClass.title]}>{m.desktop_update_title()}</Dialog.Title>
 			<Dialog.Description class={textClass.control}>
 				{m.desktop_update_description({ version: update.version })}
