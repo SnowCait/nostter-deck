@@ -4207,7 +4207,7 @@ test.describe('nostter deck', () => {
 			accountMethod: 'nip07',
 			failingStage: 'publishing',
 			failureReason: 'relay-rejected',
-			applicationVersion: '0.1.0'
+			applicationVersion: version
 		});
 		expect(copied).not.toContain('Keep this draft.');
 	});
