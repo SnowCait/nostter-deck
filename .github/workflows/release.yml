@@ -186,12 +186,23 @@ jobs:
             --name nostter-deck-macos-arm64-dmg \
             --name nostter-deck-macos-x64-dmg \
             --name nostter-deck-linux-x64-deb
-      - name: Generate updater manifest
+      - name: Install Minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y minisign
+      - name: Verify updater signatures and generate manifest
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.plan.outputs.release-version }}
           RELEASE_TAG: ${{ needs.plan.outputs.release-tag }}
+          RELEASE_SHA: ${{ needs.update-version.outputs.commit-sha }}
         run: |
+          public_key="$RUNNER_TEMP/updater.pub"
+          signature="$RUNNER_TEMP/updater.minisig"
+          gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$RELEASE_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' |
+            jq -er '.plugins.updater.pubkey' | base64 --decode > "$public_key"
+
           shopt -s nullglob
           update_entry() {
             local platform=$1 directory=$2 extension=$3
@@ -201,6 +212,11 @@ jobs:
               exit 1
             fi
             local file=${files[0]}
+            if ! tr -d '\r\n' < "$file.sig" | base64 --decode > "$signature" ||
+               ! minisign -Vm "$file" -p "$public_key" -x "$signature" -q; then
+              echo "Updater signature verification failed for $platform." >&2
+              exit 1
+            fi
             jq -n --arg platform "$platform" \
               --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/${file##*/}" \
               --rawfile signature "$file.sig" \

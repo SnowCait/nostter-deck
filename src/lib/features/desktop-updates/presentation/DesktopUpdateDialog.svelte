@@ -16,7 +16,10 @@
 		});
 	});
 
-	function postpone() {
+	function setOpen(open: boolean) {
+		if (open || status === 'installing') {
+			return;
+		}
 		const pending = update;
 		update = null;
 		void pending?.close().catch(() => {});
@@ -36,12 +39,8 @@
 </script>
 
 {#if update}
-	<Dialog.Root open onOpenChange={(open) => !open && status !== 'installing' && postpone()}>
-		<Dialog.Content
-			showCloseButton={false}
-			escapeKeydownBehavior={status === 'installing' ? 'ignore' : 'close'}
-			interactOutsideBehavior={status === 'installing' ? 'ignore' : 'close'}
-		>
+	<Dialog.Root bind:open={() => update !== null, setOpen}>
+		<Dialog.Content showCloseButton={false}>
 			<Dialog.Title class={['font-bold', textClass.title]}>{m.desktop_update_title()}</Dialog.Title>
 			<Dialog.Description class={textClass.control}>
 				{m.desktop_update_description({ version: update.version })}
@@ -56,7 +55,7 @@
 					variant="outline"
 					class={textClass.control}
 					disabled={status === 'installing'}
-					onclick={postpone}
+					onclick={() => setOpen(false)}
 				>
 					{m.desktop_update_later()}
 				</Button>

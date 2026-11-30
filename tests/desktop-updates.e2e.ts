@@ -56,6 +56,8 @@ test('offers the update again after deferral and reports installation failures',
 	await expect(prompt.getByRole('button', { name: 'Later' })).toBeDisabled();
 	await page.keyboard.press('Escape');
 	await expect(prompt).toBeVisible();
+	await page.locator('[data-slot="dialog-overlay"]').click({ position: { x: 5, y: 5 } });
+	await expect(prompt).toBeVisible();
 	await expect.poll(() => attempts).toBe(1);
 	installation.reject(new Error('Download failed'));
 	await expect(prompt.getByRole('alert')).toHaveText('The update could not be completed.');
