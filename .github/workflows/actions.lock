@@ -21,6 +21,7 @@ workflows:
         - 'willabides/release-train@v3.9.0'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
+        - 'github/gh-actions-lock@verify/v0.5.1'
     '.github/workflows/web-build.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/configure-pages@v6.0.0'
@@ -69,6 +70,11 @@ dependencies:
         repo_id: 496012378
         uses:
             - 'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f'
+    'github/gh-actions-lock@verify/v0.5.1':
+        ref: 'verify/v0.5.1'
+        commit: 'sha1-5fa07d19c267d19e29f4341f10fdf7f516375038'
+        owner_id: 9919
+        repo_id: 1217640442
     'taiki-e/install-action@v2.90.11':
         ref: 'v2.90.11'
         commit: 'sha1-073e1fd0bc889c9aee68dbaaa927cde1b5653a83'
