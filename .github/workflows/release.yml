@@ -335,7 +335,9 @@ jobs:
           relays: ${{ vars.NOSTR_RELAYS }}
           private-key: ${{ secrets.NOSTR_PRIVATE_KEY }}
           kind: 1
-          tags: '[["t", "nostter"]]'
+          tags: |
+            - ["t", "nostter"]
+            - ["proxy", "https://github.com/SnowCait/nostter-deck/releases/tag/${{ needs.prepare-release.outputs.release-tag }}", "web"]
           content: |
             nostter deck ${{ needs.prepare-release.outputs.release-tag }} has been released!
 
