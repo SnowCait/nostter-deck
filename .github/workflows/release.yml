@@ -322,3 +322,37 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.prepare-release.outputs.release-tag }}
         run: gh release edit "$RELEASE_TAG" --draft=false
+
+  announce-release:
+    needs: [prepare-release, publish-release]
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - id: publish
+        uses: snow-actions/nostr@v2.0.0
+        with:
+          relays: ${{ vars.NOSTR_RELAYS }}
+          private-key: ${{ secrets.NOSTR_PRIVATE_KEY }}
+          kind: 1
+          tags: |
+            - ["t", "nostter"]
+            - ["proxy", "https://github.com/SnowCait/nostter-deck/releases/tag/${{ needs.prepare-release.outputs.release-tag }}", "web"]
+          content: |
+            nostter deck ${{ needs.prepare-release.outputs.release-tag }} has been released!
+
+            https://deck.nostter.app/
+
+            Release notes & downloads:
+            https://github.com/SnowCait/nostter-deck/releases/tag/${{ needs.prepare-release.outputs.release-tag }}
+
+            #nostter
+      - name: Send published event to proxy
+        env:
+          EVENT: ${{ steps.publish.outputs.event }}
+          PROXY_URL: ${{ vars.NOSTR_PUBLISH_URL }}
+        run: |
+          curl --fail-with-body -X PUT \
+            -H 'Content-Type: application/json' \
+            --data "$EVENT" \
+            "$PROXY_URL"
