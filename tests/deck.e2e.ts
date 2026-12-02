@@ -1997,7 +1997,6 @@ test.describe('nostter deck', () => {
 		).toHaveCount(0);
 
 		await page.getByRole('button', { name: 'Settings' }).click();
-		const settingsDialog = page.getByRole('dialog', { name: 'Settings' });
 		const mutedUsersToggle = page.getByRole('button', { name: 'Muted users (1)' });
 		await expect(mutedUsersToggle).toHaveAttribute('aria-expanded', 'false');
 		await expect(page.getByTestId('muted-users-content')).toHaveCount(0);
@@ -2007,15 +2006,7 @@ test.describe('nostter deck', () => {
 		const unmuteButton = page.getByRole('button', { name: 'Unmute Alice Relay' });
 		await expect(unmuteButton).toHaveAttribute('title', 'Unmute Alice Relay');
 		await expect(unmuteButton).toHaveText('Unmute');
-		await expect
-			.poll(() => settingsDialog.evaluate((element) => element.scrollWidth <= element.clientWidth))
-			.toBe(true);
-		await page.setViewportSize({ width: 360, height: 640 });
-		await expect
-			.poll(() => settingsDialog.evaluate((element) => element.scrollWidth <= element.clientWidth))
-			.toBe(true);
-		await page.setViewportSize({ width: 1280, height: 720 });
-		await page.getByRole('button', { name: 'Unmute Alice Relay' }).click();
+		await unmuteButton.click();
 
 		await expect
 			.poll(() =>
@@ -2027,6 +2018,32 @@ test.describe('nostter deck', () => {
 			customColumn.getByText('Hello from a custom Nostr timeline', { exact: false })
 		).toBeVisible();
 	});
+
+	for (const viewport of [
+		{ width: 1280, height: 720 },
+		{ width: 360, height: 640 }
+	]) {
+		test(`fits muted users in settings at ${viewport.width}px`, async ({ page }) => {
+			await page.setViewportSize(viewport);
+			await page.addInitScript(
+				({ key, pubkey }) => localStorage.setItem(key, JSON.stringify([pubkey])),
+				{ key: mutedUsersStorageKey, pubkey: textEventPubkey }
+			);
+			await installFakeNostrRelay(page);
+			await openDeck(page);
+			await page.getByRole('button', { name: 'Settings' }).click();
+			const settingsDialog = page.getByRole('dialog', { name: 'Settings' });
+			await settingsDialog.getByRole('button', { name: 'Muted users (1)' }).click();
+			await expect(
+				settingsDialog.getByRole('button', { name: 'Unmute Alice Relay' })
+			).toBeVisible();
+			await expect
+				.poll(() =>
+					settingsDialog.evaluate((element) => element.scrollWidth <= element.clientWidth)
+				)
+				.toBe(true);
+		});
+	}
 
 	test('reveals muted references and thread posts without unmuting the user', async ({ page }) => {
 		await page.addInitScript(
