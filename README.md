@@ -1,22 +1,41 @@
 # nostter deck
 
-Multi-column Nostr client.
+A customizable multi-column Nostr client for the web and desktop.
 
-## Documentation
+## Features
 
-- [Documentation guidelines](docs/README.md)
-- [Architecture guidelines](docs/architecture.md)
-- [Release guidelines](docs/releasing.md)
-- [Contributing](CONTRIBUTING.md)
+- Multiple decks with independently configurable columns.
+- Following timelines, user posts, search, notifications, and channels.
+- Custom timelines with configurable Nostr filters and relays.
+- Website columns for embedding compatible websites.
+- Customizable column titles, icons, widths, and ordering.
+- Multi-column and single-column views with automatic switching based on screen width.
 
-## Building native packages
+## Web
 
-Running `npm run tauri:build` to create native packages requires rclone on your `PATH`. Regular development and web builds do not require rclone. See the [official rclone installation guide](https://rclone.org/install/).
+[Open nostter deck](https://deck.nostter.app/)
 
-## Recommended IDE Setup
+### Browser support
 
-[VS Code](https://code.visualstudio.com/) + [Svelte](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer).
+| Browser         | Minimum version |
+| --------------- | --------------- |
+| Google Chrome   | 122             |
+| Microsoft Edge  | 122             |
+| Mozilla Firefox | 128             |
+| Apple Safari    | 17.4            |
 
-### Settings for VS Code
+## Desktop
 
-Add `https://schema.tauri.app/config/2` ([tauri.conf.json](src-tauri/tauri.conf.json)) and `https://inlang.com/schema/inlang-message-format` ([messages/\*.json](messages)) to the `json.schemaDownload.trustedDomains` setting. (You can add them from the quick fix.)
+[Download the latest release](https://github.com/SnowCait/nostter-deck/releases/latest)
+
+| Platform             | Architecture         | Installer |
+| -------------------- | -------------------- | --------- |
+| Windows              | x64                  | `.exe`    |
+| macOS                | Apple Silicon, Intel | `.dmg`    |
+| Linux (Debian-based) | x64                  | `.deb`    |
+
+Desktop apps include built-in update support.
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and contribution guidelines.
