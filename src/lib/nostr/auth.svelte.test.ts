@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getAccountId, writeAccounts } from './accounts';
 import {
 	cancelPendingAuthentication,
+	createNip46ConnectionUri,
 	getAccountStore,
 	getAuthState,
 	getNip46AuthChallengeObservedAt,
 	initializeAuth,
 	legacyAuthStorageKey,
+	loginWithNip46Bunker,
 	loginWithNip46ConnectionUri,
 	loginWithNip07,
 	logout,
@@ -159,6 +161,27 @@ describe('multi-account authentication', () => {
 			hostname: 'auth.example'
 		});
 		expect(JSON.stringify(warn.mock.calls)).not.toContain('do-not-log');
+	});
+
+	test('sends client metadata when logging in with a bunker URI', async () => {
+		bunkerMocks.fromBunker.mockReturnValue(bunkerMocks.signer);
+		bunkerMocks.signer.getPublicKey.mockResolvedValue(pubkeyB);
+
+		await expect(
+			loginWithNip46Bunker(`bunker://${pubkeyB}?relay=wss%3A%2F%2Frelay.example`)
+		).resolves.toBe(true);
+		expect(bunkerMocks.signer.connect).toHaveBeenCalledWith({
+			name: 'nostter deck',
+			url: 'https://deck.nostter.app/',
+			image: 'https://deck.nostter.app/icon.192.png'
+		});
+	});
+
+	test('includes client metadata in the Nostr Connect URI', () => {
+		const uri = new URL(createNip46ConnectionUri().connectionUri);
+		expect(uri.searchParams.get('name')).toBe('nostter deck');
+		expect(uri.searchParams.get('url')).toBe('https://deck.nostter.app/');
+		expect(uri.searchParams.get('image')).toBe('https://deck.nostter.app/icon.192.png');
 	});
 
 	test('keeps the active account while a Nostr Connect login is pending', async () => {
