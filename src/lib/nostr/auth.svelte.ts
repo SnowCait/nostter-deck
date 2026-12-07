@@ -35,6 +35,12 @@ export type AuthState = {
 
 export const legacyAuthStorageKey = 'nostter:auth-account';
 
+const nip46ClientMetadata = {
+	name: 'nostter deck',
+	url: 'https://deck.nostter.app/',
+	image: 'https://deck.nostter.app/icon.192.png'
+};
+
 let state = $state<AuthState>({ status: 'loggedOut', pubkey: null });
 let accountStore = $state<AccountStore>(readAccounts());
 let activeSigner: EventSigner | null = null;
@@ -299,7 +305,7 @@ async function activateNip46(
 			pool: createNip46DiagnosticPool(),
 			onauth: handleNip46AuthChallenge
 		});
-		await signer.connect();
+		await signer.connect(nip46ClientMetadata);
 		const pubkey = normalizePubkey(await signer.getPublicKey());
 		if (!pubkey || (expectedPubkey && pubkey !== expectedPubkey)) {
 			throw new Error('Invalid signer');
@@ -415,7 +421,7 @@ export function createNip46ConnectionUri() {
 			clientPubkey: getPublicKey(clientSecretKey),
 			relays: [...defaultRelays],
 			secret: bytesToHex(generateSecretKey()),
-			name: 'nostter deck'
+			...nip46ClientMetadata
 		})
 	};
 }
