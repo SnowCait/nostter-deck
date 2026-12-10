@@ -1,7 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core';
 
 export async function checkDesktopUpdate() {
-	if (!isTauri()) {
+	if (import.meta.env.DEV || !isTauri()) {
 		return null;
 	}
 
