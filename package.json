@@ -81,7 +81,7 @@
 		"prettier": "^3.9.10",
 		"prettier-plugin-svelte": "^4.1.1",
 		"prettier-plugin-tailwindcss": "^0.8.1",
-		"rollup-plugin-visualizer": "^7.1.1",
+		"rollup-plugin-visualizer": "^7.3.0",
 		"shadcn-svelte": "^1.7.2",
 		"svelte": "^5.57.3",
 		"svelte-check": "^4.7.7",
