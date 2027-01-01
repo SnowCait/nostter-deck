@@ -31,7 +31,7 @@
 		"@nostter/nostr-protocol": "0.1.0",
 		"@primer/octicons": "^19.42.0",
 		"@rx-nostr/crypto": "^3.1.6",
-		"@scure/base": "^2.4.0",
+		"@scure/base": "^2.5.1",
 		"@tauri-apps/api": "^2",
 		"@tauri-apps/plugin-opener": "^2",
 		"@tauri-apps/plugin-process": "^2.4.0",
