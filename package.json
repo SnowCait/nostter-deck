@@ -67,7 +67,7 @@
 		"@wdio/globals": "^9.31.3",
 		"@wdio/local-runner": "^9.32.0",
 		"@wdio/mocha-framework": "^9.32.0",
-		"@wdio/spec-reporter": "^9.32.0",
+		"@wdio/spec-reporter": "^10.2.0",
 		"@wdio/tauri-service": "^1.5.1",
 		"bits-ui": "^2.20.2",
 		"clsx": "^2.1.1",
